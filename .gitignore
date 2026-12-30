@@ -1,0 +1,21 @@
+# Swift / Xcode build artifacts
+.build/
+.swiftpm/
+*.xcworkspace/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+
+# Bundled apps & release archives (reproducible via ./build_app.sh & ./scripts/package_release.sh)
+*.app/
+*.icns
+*.iconset/
+dist/
+*.dmg
+*.zip
+
+# macOS metadata
+.DS_Store
+._*
+*.swp
+*.log
