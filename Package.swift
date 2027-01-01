@@ -18,6 +18,7 @@ let package = Package(
                 .linkedFramework("SwiftUI"),
                 .linkedFramework("UniformTypeIdentifiers")
             ]
-        )
+        ),
+        .testTarget(name: "ArinTests", dependencies: ["Arin"])
     ]
 )

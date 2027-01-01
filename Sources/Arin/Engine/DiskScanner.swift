@@ -7,6 +7,8 @@ struct PathMeasurement: Sendable {
     let fileCount: Int
     let latestModDate: Date?
     let isProtected: Bool
+    /// The walk stopped early (deadline or cancellation): sizes are a lower bound.
+    var isPartial = false
 }
 
 /// High-speed POSIX file-system scanner with APFS mount-boundary (`st_dev`) guard,
@@ -32,6 +34,12 @@ enum DiskScanner {
         "Mobile Documents"
     ]
 
+    /// Home folders macOS guards with their own permission dialog. Without Full Disk Access they are
+    /// only read when the user picks them, so launching the app never opens a dialog.
+    private static let tccProtectedHomeDirs: Set<String> = [
+        ".Trash", "Desktop", "Documents", "Downloads", "Pictures", "Movies", "Music"
+    ]
+
     static func readVolumeStats(at path: String = "/") -> DiskVolumeStats {
         let url = URL(fileURLWithPath: path)
         let keys: Set<URLResourceKey> = [
@@ -53,126 +61,91 @@ enum DiskScanner {
         )
     }
 
-    /// Fast POSIX measurement staying strictly on the starting path's device (`st_dev`).
+    /// Physical size of `path`, shared across the engines of one scan.
     static func measurePath(
         _ path: String,
         hasFDA: Bool,
         respectTCCGuard: Bool = true,
         maxSeconds: TimeInterval = 8.0
     ) -> PathMeasurement {
+        MeasureCache.shared.measurement(for: "\(hasFDA || !respectTCCGuard ? 1 : 0)\(path)") {
+            walk(path, hasFDA: hasFDA || !respectTCCGuard, maxSeconds: maxSeconds)
+        }
+    }
+
+    /// Walks `path` without leaving its device (`st_dev`); hard-linked files count once.
+    private static func walk(_ path: String, hasFDA: Bool, maxSeconds: TimeInterval) -> PathMeasurement {
         var rootStat = stat()
         guard lstat(path, &rootStat) == 0 else {
             let err = errno
-            return PathMeasurement(
-                physicalBytes: 0,
-                logicalBytes: 0,
-                fileCount: 0,
-                latestModDate: nil,
-                isProtected: (err == EPERM || err == EACCES)
-            )
+            return PathMeasurement(physicalBytes: 0, logicalBytes: 0, fileCount: 0, latestModDate: nil,
+                                   isProtected: err == EPERM || err == EACCES)
         }
 
         let mode = rootStat.st_mode & S_IFMT
         let modDate = Date(timeIntervalSince1970: TimeInterval(rootStat.st_mtimespec.tv_sec))
-
         if mode == S_IFLNK {
             return PathMeasurement(physicalBytes: 0, logicalBytes: 0, fileCount: 0, latestModDate: modDate, isProtected: false)
         }
-
         if mode != S_IFDIR {
-            let phys = Int64(rootStat.st_blocks) * 512
-            let log = Int64(rootStat.st_size)
-            return PathMeasurement(physicalBytes: phys, logicalBytes: log, fileCount: 1, latestModDate: modDate, isProtected: false)
+            return PathMeasurement(physicalBytes: Int64(rootStat.st_blocks) * 512, logicalBytes: Int64(rootStat.st_size),
+                                   fileCount: 1, latestModDate: modDate, isProtected: false)
         }
-
-        if respectTCCGuard && !hasFDA && isTCCBlockedPath(path) {
+        if !hasFDA && isTCCBlockedPath(path) {
             return PathMeasurement(physicalBytes: 0, logicalBytes: 0, fileCount: 0, latestModDate: modDate, isProtected: true)
         }
 
-        let rootDev = rootStat.st_dev
         let deadline = Date().addingTimeInterval(maxSeconds)
-        var physicalTotal: Int64 = 0
-        var logicalTotal: Int64 = 0
-        var count = 0
-        var latestModSec = rootStat.st_mtimespec.tv_sec
+        var physical: Int64 = 0
+        var logical: Int64 = 0
+        var files = 0
+        var latest = rootStat.st_mtimespec.tv_sec
         var protectedHit = false
+        var partial = false
         var seenInodes = Set<UInt64>()
+        var stack = [path]
+        var visited = 0
 
-        var stack: [String] = [path]
-        var iterations = 0
-
-        while let dirPath = stack.popLast() {
-            iterations += 1
-            if iterations & 0x3F == 0 {
-                if Task.isCancelled || Date() > deadline {
-                    break
-                }
+        while let dir = stack.popLast() {
+            visited += 1
+            if visited & 0x3F == 0 && (Task.isCancelled || Date() > deadline) {
+                partial = true
+                break
             }
-
-            guard let dir = opendir(dirPath) else {
-                if errno == EPERM || errno == EACCES {
-                    protectedHit = true
-                }
-                continue
-            }
-            defer { closedir(dir) }
-
-            while let entryPtr = readdir(dir) {
-                let entry = entryPtr.pointee
-                let name = withUnsafePointer(to: entry.d_name) { ptr in
-                    ptr.withMemoryRebound(to: CChar.self, capacity: Int(MAXNAMLEN)) {
-                        String(cString: $0)
-                    }
-                }
-                if name == "." || name == ".." { continue }
-
-                let childPath = dirPath == "/" ? "/\(name)" : "\(dirPath)/\(name)"
-
-                if respectTCCGuard && !hasFDA && isTCCBlockedChild(parent: dirPath, name: name) {
-                    protectedHit = true
-                    continue
-                }
-
-                var st = stat()
-                guard lstat(childPath, &st) == 0 else {
-                    if errno == EPERM || errno == EACCES {
+            let guarded = !hasFDA && hasTCCBlockedChildren(dir)
+            let code = DirectoryReader.forEach(in: dir, device: rootStat.st_dev) { entry in
+                if entry.modifiedSeconds > latest { latest = entry.modifiedSeconds }
+                if entry.isDirectory {
+                    let name = String(cString: entry.name)
+                    if guarded && isTCCBlockedChild(parent: dir, name: name) {
                         protectedHit = true
+                    } else {
+                        stack.append(join(dir, name))
                     }
-                    continue
+                    return
                 }
-
-                // Never cross APFS mount boundaries (prevents Simulator 17.6GB / FUSE double-count & hangs)
-                if st.st_dev != rootDev { continue }
-
-                let childMode = st.st_mode & S_IFMT
-                if childMode == S_IFLNK { continue }
-
-                if st.st_mtimespec.tv_sec > latestModSec {
-                    latestModSec = st.st_mtimespec.tv_sec
-                }
-
-                if childMode == S_IFDIR {
-                    stack.append(childPath)
-                } else {
-                    if st.st_nlink > 1 {
-                        let inoKey = UInt64(st.st_ino)
-                        if seenInodes.contains(inoKey) { continue }
-                        seenInodes.insert(inoKey)
-                    }
-                    physicalTotal += Int64(st.st_blocks) * 512
-                    logicalTotal += Int64(st.st_size)
-                    count += 1
-                }
+                if entry.linkCount > 1 && !seenInodes.insert(entry.inode).inserted { return }
+                physical += entry.allocatedBytes
+                logical += entry.logicalBytes
+                files += 1
             }
+            if code == EPERM || code == EACCES { protectedHit = true }
         }
 
         return PathMeasurement(
-            physicalBytes: physicalTotal,
-            logicalBytes: logicalTotal,
-            fileCount: count,
-            latestModDate: Date(timeIntervalSince1970: TimeInterval(latestModSec)),
-            isProtected: protectedHit
+            physicalBytes: physical, logicalBytes: logical, fileCount: files,
+            latestModDate: Date(timeIntervalSince1970: TimeInterval(latest)),
+            isProtected: protectedHit, isPartial: partial
         )
+    }
+
+    /// Size of `path` right now, bypassing the shared scan cache. Used for the Trash.
+    static func measureFresh(_ path: String) -> Int64 {
+        walk(path, hasFDA: true, maxSeconds: 20).physicalBytes
+    }
+
+    static func join(_ dir: String, _ name: String) -> String {
+        dir == "/" ? "/\(name)" : "\(dir)/\(name)"
     }
 
     /// Builds an interactive hierarchy tree for the Treemap & Sunburst views.
@@ -181,7 +154,7 @@ enum DiskScanner {
         at rootPath: String,
         maxDepth: Int = 2,
         hasFDA: Bool,
-        overallTimeout: TimeInterval = 7.0
+        overallTimeout: TimeInterval = 20.0
     ) async -> DiskNode {
         let globalDeadline = Date().addingTimeInterval(overallTimeout)
         let rootName = (rootPath as NSString).lastPathComponent.isEmpty ? rootPath : (rootPath as NSString).lastPathComponent
@@ -290,7 +263,8 @@ enum DiskScanner {
             isDirectory: true,
             isProtected: false,
             lastModified: rootMod,
-            children: sorted
+            children: sorted,
+            isPartial: childNodes.contains { $0.isPartial }
         )
     }
 
@@ -304,32 +278,16 @@ enum DiskScanner {
     }
 
     private static func listDirectEntries(dirPath: String, rootDev: dev_t) -> [DirectEntry] {
-        guard let dir = opendir(dirPath) else { return [] }
-        defer { closedir(dir) }
-
         var list: [DirectEntry] = []
-        while let ptr = readdir(dir) {
-            let entry = ptr.pointee
-            let name = withUnsafePointer(to: entry.d_name) { p in
-                p.withMemoryRebound(to: CChar.self, capacity: Int(MAXNAMLEN)) {
-                    String(cString: $0)
-                }
-            }
-            if name == "." || name == ".." { continue }
-            let childPath = dirPath == "/" ? "/\(name)" : "\(dirPath)/\(name)"
-            var st = stat()
-            guard lstat(childPath, &st) == 0 else { continue }
-            if st.st_dev != rootDev { continue }
-            let mode = st.st_mode & S_IFMT
-            if mode == S_IFLNK { continue }
-            let mod = Date(timeIntervalSince1970: TimeInterval(st.st_mtimespec.tv_sec))
+        _ = DirectoryReader.forEach(in: dirPath, device: rootDev) { entry in
+            let name = String(cString: entry.name)
             list.append(DirectEntry(
                 name: name,
-                path: childPath,
-                isDirectory: mode == S_IFDIR,
-                physicalBytes: Int64(st.st_blocks) * 512,
-                logicalBytes: Int64(st.st_size),
-                modDate: mod
+                path: join(dirPath, name),
+                isDirectory: entry.isDirectory,
+                physicalBytes: entry.allocatedBytes,
+                logicalBytes: entry.logicalBytes,
+                modDate: Date(timeIntervalSince1970: TimeInterval(entry.modifiedSeconds))
             ))
         }
         return list
@@ -346,7 +304,7 @@ enum DiskScanner {
     ) -> DiskNode {
         let remaining = max(0.05, deadline.timeIntervalSinceNow)
         if depth >= maxDepth || remaining <= 0.08 {
-            let m = measurePath(path, hasFDA: hasFDA, respectTCCGuard: true, maxSeconds: min(2.5, remaining))
+            let m = measurePath(path, hasFDA: hasFDA, respectTCCGuard: true, maxSeconds: remaining)
             return DiskNode(
                 id: path,
                 name: name,
@@ -357,7 +315,8 @@ enum DiskScanner {
                 isDirectory: true,
                 isProtected: m.isProtected,
                 lastModified: m.latestModDate,
-                children: []
+                children: [],
+                isPartial: m.isPartial
             )
         }
 
@@ -370,9 +329,13 @@ enum DiskScanner {
         var totalFiles = 0
         var latestMod: Date? = nil
         var anyProtected = false
+        var anyPartial = false
 
         for entry in entries {
-            if Task.isCancelled || Date() > deadline { break }
+            if Task.isCancelled || Date() > deadline {
+                anyPartial = true
+                break
+            }
             if !hasFDA && isTCCBlockedChild(parent: path, name: entry.name) {
                 anyProtected = true
                 children.append(DiskNode(
@@ -423,6 +386,7 @@ enum DiskScanner {
                 if latestMod == nil || lm > latestMod! { latestMod = lm }
             }
             if node.isProtected { anyProtected = true }
+            if node.isPartial { anyPartial = true }
             children.append(node)
         }
 
@@ -438,7 +402,8 @@ enum DiskScanner {
             isDirectory: true,
             isProtected: anyProtected && totalPhys == 0,
             lastModified: latestMod,
-            children: trimmed
+            children: trimmed,
+            isPartial: anyPartial
         )
     }
 
@@ -463,33 +428,31 @@ enum DiskScanner {
             isDirectory: false,
             isProtected: false,
             lastModified: nil,
-            children: []
+            children: [],
+            isPartial: tail.contains { $0.isPartial }
         )
         return head + [other]
     }
 
     static func isTCCBlockedPath(_ path: String) -> Bool {
-        let lib = "\(NSHomeDirectory())/Library"
-        for sub in tccProtectedLibrarySubdirs {
-            let full = "\(lib)/\(sub)"
-            if path == full || path.hasPrefix(full + "/") {
-                return true
-            }
-        }
-        if path == "\(NSHomeDirectory())/.Trash" || path.hasPrefix("\(NSHomeDirectory())/.Trash/") {
-            return true
-        }
-        return false
+        let home = NSHomeDirectory()
+        guard path.hasPrefix(home + "/") else { return false }
+        let parts = path.dropFirst(home.count + 1).split(separator: "/", maxSplits: 2)
+        guard let first = parts.first else { return false }
+        if tccProtectedHomeDirs.contains(String(first)) { return true }
+        guard first == "Library", parts.count > 1 else { return false }
+        if tccProtectedLibrarySubdirs.contains(String(parts[1])) { return true }
+        // Apple's own folders hide more dialogs (com.apple.Music asks for the media library).
+        return parts.count > 2 && (parts[1] == "Caches" || parts[1] == "Application Support")
+            && parts[2].hasPrefix("com.apple.") && !parts[2].hasPrefix("com.apple.dt.")
+    }
+
+    static func hasTCCBlockedChildren(_ dir: String) -> Bool {
+        let home = NSHomeDirectory()
+        return dir == home || ["Library", "Library/Caches", "Library/Application Support"].contains { dir == "\(home)/\($0)" }
     }
 
     private static func isTCCBlockedChild(parent: String, name: String) -> Bool {
-        let lib = "\(NSHomeDirectory())/Library"
-        if parent == lib && tccProtectedLibrarySubdirs.contains(name) {
-            return true
-        }
-        if parent == NSHomeDirectory() && name == ".Trash" {
-            return true
-        }
-        return false
+        hasTCCBlockedChildren(parent) && isTCCBlockedPath("\(parent)/\(name)")
     }
 }

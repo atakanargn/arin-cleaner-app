@@ -106,7 +106,7 @@ add_if_exists "$HOME/Library/Application Support/BraveSoftware/Brave-Browser/Def
 add_if_exists "$HOME/Library/Application Support/BraveSoftware/Brave-Browser/Default/Code Cache" "Brave Browser"
 add_if_exists "$HOME/Library/Application Support/BraveSoftware/Brave-Browser/Default/GPUCache" "Brave Browser"
 
-add_if_exists "$HOME/Library/Caches/Google" "Google Chrome"
+add_if_exists "$HOME/Library/Caches/Google/Chrome" "Google Chrome"
 add_if_exists "$HOME/Library/Application Support/Google/Chrome/component_crx_cache" "Google Chrome"
 add_if_exists "$HOME/Library/Application Support/Google/Chrome/GraphiteDawnCache" "Google Chrome"
 add_if_exists "$HOME/Library/Application Support/Google/Chrome/ShaderCache" "Google Chrome"

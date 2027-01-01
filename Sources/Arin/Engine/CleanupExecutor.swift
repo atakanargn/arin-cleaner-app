@@ -4,11 +4,17 @@ struct CleanupExecutionResult: Sendable {
     let succeededCount: Int
     let skippedCount: Int
     let failedCount: Int
+    /// Bytes that are free on disk now.
     let bytesReclaimed: Int64
+    /// Bytes moved to the Trash; they stay on disk until it is emptied.
+    let bytesTrashed: Int64
     let logs: [ActionLogEntry]
+    /// Items with nothing left to do, which can leave the basket.
+    let finishedIDs: Set<String>
 }
 
 /// Safely executes staged cleanup items.
+/// - In Trash mode no path is ever deleted: root-owned items are moved to the Trash with admin rights too.
 /// - Normal user files default to macOS Trash (`FileManager.trashItem`) so actions are undoable.
 /// - Root-owned files (e.g. `~/Library/Caches/node-gyp`, `/Library/LaunchDaemons/*`) and official
 ///   Apple system cleaners (`UpdateBundle`, `log erase --all`, `tmutil thinlocalsnapshots`) are
@@ -32,7 +38,9 @@ enum CleanupExecutor {
         var skipped = 0
         var failed = 0
         var reclaimed: Int64 = 0
+        var trashed: Int64 = 0
         var logs: [ActionLogEntry] = []
+        var finished = Set<String>()
         var adminQueue: [AdminStep] = []
 
         let total = items.count
@@ -67,6 +75,7 @@ enum CleanupExecutor {
                 if res.ok {
                     succeeded += 1
                     reclaimed += item.physicalBytes
+                    finished.insert(item.id)
                     logs.append(ActionLogEntry(
                         id: UUID(), timestamp: Date(), level: .success,
                         title: item.title,
@@ -111,6 +120,7 @@ enum CleanupExecutor {
 
             guard fm.fileExists(atPath: path) else {
                 skipped += 1
+                finished.insert(item.id)
                 logs.append(ActionLogEntry(
                     id: UUID(), timestamp: Date(), level: .info,
                     title: item.title,
@@ -122,24 +132,27 @@ enum CleanupExecutor {
 
             // If item explicitly needs admin or is root-owned (e.g. root-owned node-gyp / LaunchDaemon), queue for single Touch ID / password prompt
             if item.requiresAdmin || SafetyGuard.requiresAdminPrivileges(for: path) {
-                adminQueue.append(buildAdminDeleteStep(item: item, path: path))
+                adminQueue.append(buildAdminStep(item: item, path: path, mode: mode))
                 continue
             }
 
             do {
                 if item.cleanDirectoryContentsOnly {
                     let children = try fm.contentsOfDirectory(atPath: path)
+                    var firstError: Error?
                     for child in children {
                         let childPath = "\(path)/\(child)"
                         guard SafetyGuard.validatePathForDeletion(childPath).allowed else { continue }
-                        try removeOrTrash(path: childPath, mode: mode, fm: fm)
+                        do { try removeOrTrash(path: childPath, mode: mode, fm: fm) } catch { firstError = firstError ?? error }
                     }
+                    if let firstError { throw firstError }
                 } else {
                     try removeOrTrash(path: path, mode: mode, fm: fm)
                 }
 
                 succeeded += 1
-                reclaimed += item.physicalBytes
+                finished.insert(item.id)
+                if mode == .moveToTrash { trashed += item.physicalBytes } else { reclaimed += item.physicalBytes }
                 let verb = mode == .moveToTrash ? "Çöp Kutusuna taşındı" : "Kalıcı silindi"
                 logs.append(ActionLogEntry(
                     id: UUID(), timestamp: Date(), level: .success,
@@ -155,7 +168,7 @@ enum CleanupExecutor {
                     || nsErr.localizedDescription.lowercased().contains("izniniz yok")
 
                 if isPermissionErr {
-                    adminQueue.append(buildAdminDeleteStep(item: item, path: path))
+                    adminQueue.append(buildAdminStep(item: item, path: path, mode: mode))
                 } else {
                     failed += 1
                     logs.append(ActionLogEntry(
@@ -171,11 +184,13 @@ enum CleanupExecutor {
         // 3. Execute all Admin / Privileged steps in ONE native macOS Touch ID / Password authorization dialog!
         if !adminQueue.isEmpty {
             onProgress(total, total, "Yönetici izni bekleniyor (\(adminQueue.count) öğe)...")
-            let adminResult = executeAdminBatch(adminQueue)
+            let adminResult = executeAdminBatch(adminQueue, mode: mode)
             succeeded += adminResult.succeeded
             skipped += adminResult.skipped
             failed += adminResult.failed
             reclaimed += adminResult.reclaimed
+            trashed += adminResult.trashed
+            finished.formUnion(adminResult.finished)
             logs.append(contentsOf: adminResult.logs)
         }
 
@@ -184,31 +199,44 @@ enum CleanupExecutor {
             skippedCount: skipped,
             failedCount: failed,
             bytesReclaimed: reclaimed,
-            logs: logs
+            bytesTrashed: trashed,
+            logs: logs,
+            finishedIDs: finished
         )
     }
 
     // MARK: - Admin Batch Execution
 
-    private static func buildAdminDeleteStep(item: BasketItem, path: String) -> AdminStep {
-        let escaped = SafetyGuard.shellEscape(path)
-        let cmd: String
+    private static func buildAdminStep(item: BasketItem, path: String, mode: DeletionMode) -> AdminStep {
+        var targets = [path]
         if item.cleanDirectoryContentsOnly {
-            cmd = "/usr/bin/find \(escaped) -mindepth 1 -maxdepth 1 -exec /bin/rm -rf {} +"
-        } else {
-            // Unload LaunchDaemon first if it's a plist in /Library/LaunchDaemons
-            if path.hasPrefix("/Library/LaunchDaemons/") && path.hasSuffix(".plist") {
-                cmd = "(/bin/launchctl bootout system \(escaped) 2>/dev/null || true) && /bin/rm -rf \(escaped)"
-            } else {
-                // Remove immutable/uchg flags if any (never touches SIP restricted files), then remove
-                cmd = "(/usr/bin/chflags -R nouchg \(escaped) 2>/dev/null || true) && /bin/rm -rf \(escaped)"
-            }
+            let children = (try? FileManager.default.contentsOfDirectory(atPath: path)) ?? []
+            targets = children.map { "\(path)/\($0)" }.filter { SafetyGuard.validatePathForDeletion($0).allowed }
         }
+        let commands = targets.map { adminCommand(for: $0, mode: mode, trash: "\(NSHomeDirectory())/.Trash", uid: getuid()) }
         return AdminStep(
             item: item,
-            command: cmd,
-            successLabel: "Yönetici izniyle silindi: \(ByteFormat.shortPath(path))"
+            command: commands.isEmpty ? "true" : commands.joined(separator: " && "),
+            successLabel: mode == .moveToTrash
+                ? "Yönetici izniyle Çöp Kutusuna taşındı: \(ByteFormat.shortPath(path))"
+                : "Yönetici izniyle silindi: \(ByteFormat.shortPath(path))"
         )
+    }
+
+    /// Shell command that trashes or deletes one validated path as root.
+    static func adminCommand(for path: String, mode: DeletionMode, trash: String, uid: uid_t) -> String {
+        let source = SafetyGuard.shellEscape(path)
+        let unload = path.hasPrefix("/Library/LaunchDaemons/") && path.hasSuffix(".plist")
+            ? "{ /bin/launchctl bootout system \(source) 2>/dev/null || true; } && " : ""
+        switch mode {
+        case .moveToTrash:
+            // A unique folder keeps the original name and cannot overwrite anything in the Trash.
+            let folder = SafetyGuard.shellEscape("\(trash)/Arin-\(UUID().uuidString.prefix(8))")
+            return unload + "/bin/mkdir \(folder) && { /usr/bin/chflags -h nouchg \(source) 2>/dev/null || true; }"
+                + " && /bin/mv -n \(source) \(folder)/ && test ! -e \(source) && /usr/sbin/chown -hR \(uid) \(folder)"
+        case .permanentDelete:
+            return unload + "{ /usr/bin/chflags -hR nouchg \(source) 2>/dev/null || true; } && /bin/rm -rf \(source)"
+        }
     }
 
     private static func buildPrivilegedCLIAction(_ action: String) -> (command: String, label: String)? {
@@ -233,7 +261,7 @@ enum CleanupExecutor {
         }
     }
 
-    private static func executeAdminBatch(_ steps: [AdminStep]) -> (succeeded: Int, skipped: Int, failed: Int, reclaimed: Int64, logs: [ActionLogEntry]) {
+    private static func executeAdminBatch(_ steps: [AdminStep], mode: DeletionMode) -> (succeeded: Int, skipped: Int, failed: Int, reclaimed: Int64, trashed: Int64, logs: [ActionLogEntry], finished: Set<String>) {
         var scriptLines: [String] = []
         for (i, step) in steps.enumerated() {
             scriptLines.append("if { \(step.command); } >/dev/null 2>&1; then echo '__ARIN_OK__:\(i)'; else echo '__ARIN_FAIL__:\(i)'; fi")
@@ -252,12 +280,12 @@ enum CleanupExecutor {
                     bytesReclaimed: 0
                 )
             }
-            return (0, steps.count, 0, 0, logs)
+            return (0, steps.count, 0, 0, 0, logs, [])
         }
 
         var okSet = Set<Int>()
         var failSet = Set<Int>()
-        for line in result.stdout.split(separator: "\n") {
+        for line in result.stdout.split(whereSeparator: \.isNewline) {
             let s = line.trimmingCharacters(in: .whitespacesAndNewlines)
             if s.hasPrefix("__ARIN_OK__:"), let idx = Int(s.dropFirst("__ARIN_OK__:".count)) {
                 okSet.insert(idx)
@@ -269,12 +297,19 @@ enum CleanupExecutor {
         var succeeded = 0
         var failed = 0
         var reclaimed: Int64 = 0
+        var trashed: Int64 = 0
         var logs: [ActionLogEntry] = []
+        var finished = Set<String>()
 
         for (i, step) in steps.enumerated() {
             if okSet.contains(i) {
                 succeeded += 1
-                reclaimed += step.item.physicalBytes
+                finished.insert(step.item.id)
+                if mode == .moveToTrash && !step.item.bypassesTrash {
+                    trashed += step.item.physicalBytes
+                } else {
+                    reclaimed += step.item.physicalBytes
+                }
                 logs.append(ActionLogEntry(
                     id: UUID(), timestamp: Date(), level: .success,
                     title: step.item.title,
@@ -293,7 +328,7 @@ enum CleanupExecutor {
             }
         }
 
-        return (succeeded, 0, failed, reclaimed, logs)
+        return (succeeded, 0, failed, reclaimed, trashed, logs, finished)
     }
 
     // MARK: - User Helpers
@@ -325,17 +360,17 @@ enum CleanupExecutor {
 
         case "docker_builder_prune":
             guard let bin = SafetyGuard.which("docker") else { return (false, "docker bulunamadı", false, nil) }
-            let r = SafetyGuard.runQuickProcess(bin, ["builder", "prune", "-af"], timeout: 30.0)
+            let r = SafetyGuard.runQuickProcess(bin, ["builder", "prune", "-af"], timeout: 300.0)
             return (r.exitCode == 0, r.exitCode == 0 ? "Docker build cache temizlendi." : (r.stderr.isEmpty ? "Hata (\(r.exitCode))" : r.stderr), false, nil)
 
         case "docker_image_prune_all":
             guard let bin = SafetyGuard.which("docker") else { return (false, "docker bulunamadı", false, nil) }
-            let r = SafetyGuard.runQuickProcess(bin, ["image", "prune", "-af"], timeout: 30.0)
+            let r = SafetyGuard.runQuickProcess(bin, ["image", "prune", "-af"], timeout: 300.0)
             return (r.exitCode == 0, r.exitCode == 0 ? "Kullanılmayan Docker imajları temizlendi." : (r.stderr.isEmpty ? "Hata (\(r.exitCode))" : r.stderr), false, nil)
 
         case "brew_cleanup":
             guard let bin = SafetyGuard.which("brew") else { return (false, "brew bulunamadı", false, nil) }
-            let r = SafetyGuard.runQuickProcess(bin, ["cleanup", "-s"], timeout: 30.0)
+            let r = SafetyGuard.runQuickProcess(bin, ["cleanup", "-s"], timeout: 300.0)
             return (r.exitCode == 0, r.exitCode == 0 ? "Homebrew cache temizlendi." : r.stderr, false, nil)
 
         case "uv_cache_clean":

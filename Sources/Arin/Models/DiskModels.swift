@@ -151,6 +151,7 @@ struct CleanableItem: Identifiable, Hashable, Sendable {
     let guardProcessName: String?
     var isAppRunning: Bool
     let cleanDirectoryContentsOnly: Bool
+    var isPartial = false
 
     @MainActor
     var subtitle: String { L(subtitleTR, subtitleEN) }
@@ -211,6 +212,7 @@ struct AppComponent: Identifiable, Hashable, Sendable {
     let physicalBytes: Int64
     let logicalBytes: Int64
     let isTCCProtected: Bool
+    var isPartial = false
 }
 
 struct AppEntry: Identifiable, Hashable, Sendable {
@@ -223,6 +225,9 @@ struct AppEntry: Identifiable, Hashable, Sendable {
     let components: [AppComponent]
     let isRunning: Bool
     let source: String
+    var isBundlePartial = false
+
+    var isPartial: Bool { isBundlePartial || components.contains { $0.isPartial } }
 
     var totalBytes: Int64 {
         bundleBytes + components.reduce(0) { $0 + $1.physicalBytes }
@@ -254,6 +259,7 @@ struct DiskNode: Identifiable, Hashable, Sendable {
     let isProtected: Bool
     let lastModified: Date?
     let children: [DiskNode]
+    var isPartial = false
 
     var isAggregateOther: Bool { path.hasPrefix("__other__:") }
 }
@@ -283,6 +289,7 @@ struct DevToolchainItem: Identifiable, Hashable, Sendable {
     let icon: String
     let accentHex: UInt32
     let cliHint: String?
+    var isPartial = false
 
     @MainActor
     var note: String { L(noteTR, noteEN) }
@@ -320,6 +327,7 @@ struct ProjectArtifactItem: Identifiable, Hashable, Sendable {
     let physicalBytes: Int64
     let lastModified: Date?
     let isGitTracked: Bool
+    var isPartial = false
 
     var daysSinceModified: Int {
         guard let d = lastModified else { return 0 }
@@ -340,6 +348,7 @@ struct OrphanItem: Identifiable, Hashable, Sendable {
     let reasonTR: String
     let reasonEN: String
     let requiresAdmin: Bool
+    var isPartial = false
 
     @MainActor
     var reason: String { L(reasonTR, reasonEN) }
@@ -420,6 +429,9 @@ struct BasketItem: Identifiable, Hashable, Sendable {
     let requiresAdmin: Bool
 
     @MainActor var sourceLabel: String { L(sourceLabelTR, sourceLabelEN) }
+
+    /// Tool-driven cleanups (simctl, docker, log, tmutil) delete at once; the Trash cannot hold them.
+    var bypassesTrash: Bool { cliAction != nil }
 }
 
 enum ActionLogLevel: String, Sendable {

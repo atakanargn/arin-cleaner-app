@@ -8,6 +8,7 @@ struct ArinApp: App {
     @State private var didBootstrap = false
 
     init() {
+        #if DEBUG
         let args = CommandLine.arguments
         if let idx = args.firstIndex(of: "--export-screenshots"), idx + 1 < args.count {
             let outDir = args[idx + 1]
@@ -16,9 +17,10 @@ struct ArinApp: App {
                 DemoSnapshotExporter.exportAll(to: outDir)
                 NSApp.terminate(nil)
             }
-        } else {
-            NSApplication.shared.setActivationPolicy(.regular)
+            return
         }
+        #endif
+        NSApplication.shared.setActivationPolicy(.regular)
     }
 
     var body: some Scene {
@@ -26,7 +28,6 @@ struct ArinApp: App {
             MainView()
                 .environmentObject(coordinator)
                 .environmentObject(lang)
-                .preferredColorScheme(.dark)
                 .frame(minWidth: 960, idealWidth: 1100, minHeight: 660, idealHeight: 740)
                 .onAppear {
                     if !didBootstrap {
@@ -62,7 +63,6 @@ struct ArinApp: App {
             MenuBarView()
                 .environmentObject(coordinator)
                 .environmentObject(lang)
-                .preferredColorScheme(.dark)
                 .onAppear {
                     if !didBootstrap {
                         didBootstrap = true

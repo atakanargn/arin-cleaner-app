@@ -4,6 +4,7 @@ struct OverviewView: View {
     @EnvironmentObject var coordinator: AppCoordinator
     @EnvironmentObject var lang: LanguageManager
     @Binding var selectedTab: ArinTab
+    @Binding var cleanSection: CleanSection
     @Binding var showBasketSheet: Bool
 
     var body: some View {
@@ -12,6 +13,8 @@ struct OverviewView: View {
                 if coordinator.isScanning && coordinator.apps.isEmpty {
                     ScanningBanner(message: coordinator.scanStageLabel)
                 }
+
+                if !coordinator.hasFullDiskAccess { accessCard }
 
                 // Top Row: APFS Gauge + Category Breakdown Card
                 HStack(alignment: .top, spacing: 14) {
@@ -36,7 +39,7 @@ struct OverviewView: View {
                         icon: "sparkles",
                         accent: ArinTheme.emerald
                     ) {
-                        selectedTab = .safeCache
+                        open(.cache)
                     }
 
                     kpiCard(
@@ -46,7 +49,7 @@ struct OverviewView: View {
                         icon: "tray.and.arrow.up.fill",
                         accent: ArinTheme.gold
                     ) {
-                        selectedTab = .orphans
+                        open(.orphans)
                     }
 
                     kpiCard(
@@ -56,17 +59,19 @@ struct OverviewView: View {
                         icon: "hammer.fill",
                         accent: ArinTheme.turkuaz
                     ) {
-                        selectedTab = .devProjects
+                        open(.projects)
                     }
 
                     kpiCard(
-                        title: L("Toplam Potansiyel", "Total Potential"),
-                        subtitle: L("Saf + Manuel İnceleme", "Safe + Manual Review"),
-                        bytes: coordinator.allCacheReclaimableBytes + coordinator.totalOrphanBytes + coordinator.totalProjectArtifactBytes,
-                        icon: "bolt.shield.fill",
+                        title: coordinator.isEmptyingTrash ? L("Boşaltılıyor...", "Emptying...") : L("Çöpü Boşalt", "Empty Trash"),
+                        subtitle: coordinator.trashBytes == nil
+                            ? L("Finder'da açılır", "Opens in Finder")
+                            : L("Taşınan dosyalar hâlâ yer kaplar", "Trashed files still use space"),
+                        bytes: coordinator.trashBytes,
+                        icon: "trash.fill",
                         accent: ArinTheme.violet
                     ) {
-                        selectedTab = .diskMap
+                        coordinator.emptyTrash()
                     }
                 }
 
@@ -78,11 +83,11 @@ struct OverviewView: View {
                                 .foregroundStyle(ArinTheme.emerald)
                             Text(L("Hızlı Saf Önbellek Temizliği (Kurulu Uygulamalara Zarar Vermez)", "Quick Pure-Cache Cleanup (Zero Damage to Installed Apps)"))
                                 .font(.system(size: 13, weight: .bold))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(ArinTheme.ink)
                         }
                         Text(L("Yalnızca kapalı uygulamaların doğrulanmış saf önbelleklerini Temizlik Sepetine ekler; onaylamadan hiçbir dosya silinmez.", "Stages only verified pure caches of closed apps into the Clean Basket; nothing is touched until you confirm."))
                             .font(.system(size: 11.5))
-                            .foregroundStyle(.white.opacity(0.6))
+                            .foregroundStyle(ArinTheme.ink.opacity(0.6))
                     }
 
                     Spacer()
@@ -97,7 +102,7 @@ struct OverviewView: View {
                             Text(L("Saf Cache'leri Sepete Al", "Stage Safe Caches"))
                                 .font(.system(size: 12, weight: .bold))
                         }
-                        .foregroundStyle(.black)
+                        .foregroundStyle(ArinTheme.onAccent)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8.5)
                         .background(Capsule().fill(ArinTheme.emerald))
@@ -106,12 +111,6 @@ struct OverviewView: View {
                     .disabled(coordinator.pureSafeCacheBytes == 0)
                 }
                 .glassCard(highlightBorder: ArinTheme.emerald.opacity(0.32))
-
-                // Bottom Split: Biggest Installed Apps vs Biggest Orphans/Caches
-                HStack(alignment: .top, spacing: 14) {
-                    topAppsCard
-                    topDiscoveriesCard
-                }
             }
             .padding(.horizontal, 22)
             .padding(.vertical, 16)
@@ -126,13 +125,12 @@ struct OverviewView: View {
             StorageRingGauge(
                 usedRatio: stats.usedRatio,
                 safeReclaimableRatio: safeFrac,
-                usedText: "\(ByteFormat.compact(stats.usedBytes)) / \(ByteFormat.compact(stats.totalBytes))",
                 freeText: ByteFormat.string(stats.rawAvailableBytes),
                 size: 152
             )
 
             VStack(spacing: 5) {
-                statRow(L("Kullanılan", "Used"), ByteFormat.string(stats.usedBytes), .white)
+                statRow(L("Kullanılan", "Used"), ByteFormat.string(stats.usedBytes), ArinTheme.ink)
                 statRow(L("Gerçek Boş", "Raw Free"), ByteFormat.string(stats.rawAvailableBytes), ArinTheme.emerald)
                 if stats.purgeableBytes > 10_000_000 {
                     statRow(L("APFS Purgeable", "APFS Purgeable"), ByteFormat.string(stats.purgeableBytes), ArinTheme.turkuaz)
@@ -149,10 +147,10 @@ struct OverviewView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L("Disk Alanı Dağılımı", "Disk Space Breakdown"))
                         .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(ArinTheme.ink)
                     Text(L("Fiziksel blok ölçümü (APFS mount çift sayımı olmadan)", "Physical block measurement (no APFS mount double-counting)"))
                         .font(.system(size: 11))
-                        .foregroundStyle(.white.opacity(0.5))
+                        .foregroundStyle(ArinTheme.ink.opacity(0.5))
                 }
                 Spacer()
                 Button {
@@ -185,23 +183,23 @@ struct OverviewView: View {
                             .frame(width: 8, height: 8)
                         Text(cat.title)
                             .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.84))
+                            .foregroundStyle(ArinTheme.ink.opacity(0.84))
                             .lineLimit(1)
                         Spacer()
                         Text(ByteFormat.string(cat.bytes))
                             .font(.system(size: 11, weight: .bold, design: .monospaced))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(ArinTheme.ink)
                     }
                     .padding(.horizontal, 9)
                     .padding(.vertical, 6)
-                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.04)))
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(ArinTheme.ink.opacity(0.04)))
                 }
             }
         }
         .glassCard()
     }
 
-    private func kpiCard(title: String, subtitle: String, bytes: Int64, icon: String, accent: Color, action: @escaping () -> Void) -> some View {
+    private func kpiCard(title: String, subtitle: String, bytes: Int64?, icon: String, accent: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
@@ -211,18 +209,18 @@ struct OverviewView: View {
                     Spacer()
                     Image(systemName: "arrow.up.right")
                         .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(.white.opacity(0.35))
+                        .foregroundStyle(ArinTheme.ink.opacity(0.35))
                 }
-                Text(ByteFormat.string(bytes))
+                Text(bytes.map(ByteFormat.string) ?? "—")
                     .font(.system(size: 20, weight: .bold, design: .monospaced))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(ArinTheme.ink)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title)
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.9))
+                        .foregroundStyle(ArinTheme.ink.opacity(0.9))
                     Text(subtitle)
                         .font(.system(size: 10))
-                        .foregroundStyle(.white.opacity(0.5))
+                        .foregroundStyle(ArinTheme.ink.opacity(0.5))
                         .lineLimit(1)
                 }
             }
@@ -232,129 +230,38 @@ struct OverviewView: View {
         .buttonStyle(.plain)
     }
 
-    private var topAppsCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(L("En Çok Yer Kaplayan Uygulamalar (Bileşenler Dahil)", "Heaviest Installed Apps (Incl. Components)"))
+    private func open(_ section: CleanSection) {
+        cleanSection = section
+        selectedTab = .clean
+    }
+
+    private var accessCard: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "lock.open.fill")
+                .font(.system(size: 16))
+                .foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(L("Tek izin yeterli: Tam Disk Erişimi", "One permission is enough: Full Disk Access"))
                     .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(.white)
-                Spacer()
-                Button(L("Tümü", "View All")) {
-                    selectedTab = .apps
-                }
-                .buttonStyle(.plain)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(ArinTheme.gold)
-            }
-
-            if coordinator.apps.isEmpty {
-                Text(L("Uygulamalar taranıyor...", "Scanning apps..."))
+                    .foregroundStyle(ArinTheme.ink)
+                Text(L("Bir kez verin, macOS hatırlar. Listede Arın'ı açın, sonra yeniden başlatın. Vermezseniz korumalı klasörler atlanır.", "Grant it once and macOS remembers. Turn Arın on in the list, then relaunch. Without it, protected folders are skipped."))
                     .font(.system(size: 11.5))
-                    .foregroundStyle(.white.opacity(0.45))
-                    .padding(.vertical, 12)
-            } else {
-                ForEach(coordinator.apps.prefix(7)) { app in
-                    HStack(spacing: 10) {
-                        VStack(alignment: .leading, spacing: 1.5) {
-                            HStack(spacing: 6) {
-                                Text(app.name)
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(.white)
-                                if app.isRunning {
-                                    Circle().fill(ArinTheme.emerald).frame(width: 5.5, height: 5.5)
-                                }
-                            }
-                            Text("App \(ByteFormat.compact(app.bundleBytes)) · Cache \(ByteFormat.compact(app.cacheBytes)) · \(app.components.count) \(L("bileşen", "parts"))")
-                                .font(.system(size: 10, design: .monospaced))
-                                .foregroundStyle(.white.opacity(0.5))
-                        }
-                        Spacer()
-                        SizePill(bytes: app.totalBytes, color: ArinTheme.gold)
-                    }
-                    .padding(.vertical, 4)
-                }
+                    .foregroundStyle(ArinTheme.ink.opacity(0.65))
             }
+            Spacer()
+            Button(L("Ayarları Aç", "Open Settings")) { SafetyGuard.openFullDiskAccessSettings() }
+                .buttonStyle(.borderedProminent)
+            Button(L("Yeniden Başlat", "Relaunch")) { SafetyGuard.relaunch() }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .glassCard()
-    }
-
-    private var topDiscoveriesCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(L("Öne Çıkan Büyük Kazançlar (Manuel İnceleme)", "Top Space-Saving Findings"))
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(.white)
-                Spacer()
-                Button(L("Artıklar", "Orphans")) {
-                    selectedTab = .orphans
-                }
-                .buttonStyle(.plain)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(ArinTheme.coral)
-            }
-
-            let combined = buildHighlights()
-            if combined.isEmpty {
-                Text(L("Analiz ediliyor...", "Analyzing..."))
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.white.opacity(0.45))
-                    .padding(.vertical, 12)
-            } else {
-                ForEach(combined.prefix(7)) { h in
-                    HStack(spacing: 10) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 6) {
-                                Text(h.title)
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(.white)
-                                    .lineLimit(1)
-                                SafetyBadge(tier: h.safety, compact: true)
-                            }
-                            Text(ByteFormat.shortPath(h.path))
-                                .font(.system(size: 9.5, design: .monospaced))
-                                .foregroundStyle(.white.opacity(0.45))
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                        }
-                        Spacer()
-                        SizePill(bytes: h.bytes, color: h.safety.color)
-                    }
-                    .padding(.vertical, 3.5)
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .glassCard()
-    }
-
-    private struct HighlightRow: Identifiable {
-        let id: String
-        let title: String
-        let path: String
-        let bytes: Int64
-        let safety: SafetyTier
-    }
-
-    private func buildHighlights() -> [HighlightRow] {
-        var rows: [HighlightRow] = []
-        for o in coordinator.orphans.prefix(4) {
-            rows.append(HighlightRow(id: "o:\(o.id)", title: o.appName, path: o.path, bytes: o.physicalBytes, safety: .orphan))
-        }
-        for c in coordinator.cacheItems.prefix(4) {
-            rows.append(HighlightRow(id: "c:\(c.id)", title: c.title, path: c.path ?? "CLI", bytes: c.physicalBytes, safety: c.safety))
-        }
-        for a in coordinator.advisories.prefix(2) where a.physicalBytes > 0 {
-            rows.append(HighlightRow(id: "a:\(a.id)", title: a.title, path: a.path, bytes: a.physicalBytes, safety: .systemProtected))
-        }
-        return rows.sorted { $0.bytes > $1.bytes }
+        .controlSize(.small)
+        .glassCard(highlightBorder: .orange.opacity(0.4))
     }
 
     private func statRow(_ label: String, _ value: String, _ color: Color) -> some View {
         HStack {
             Text(label)
                 .font(.system(size: 11))
-                .foregroundStyle(.white.opacity(0.55))
+                .foregroundStyle(ArinTheme.ink.opacity(0.55))
             Spacer()
             Text(value)
                 .font(.system(size: 11, weight: .bold, design: .monospaced))

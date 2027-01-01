@@ -23,9 +23,8 @@ enum AppInventoryEngine {
 
         var discovered: [RawAppInfo] = []
         for (dir, sourceLabel) in roots {
-            guard let items = try? fm.contentsOfDirectory(atPath: dir) else { continue }
-            for item in items where item.hasSuffix(".app") {
-                let fullPath = "\(dir)/\(item)"
+            for fullPath in bundlePaths(in: dir) {
+                let item = (fullPath as NSString).lastPathComponent
                 let infoPlistPath = "\(fullPath)/Contents/Info.plist"
                 var displayName = String(item.dropLast(4))
                 var bundleID = ""
@@ -52,11 +51,12 @@ enum AppInventoryEngine {
             }
         }
 
+        // Without Full Disk Access, listing other apps' containers opens a dialog on every launch.
         // Pre-list top-level library directories once for fast matching
         let appSupportNames = (try? fm.contentsOfDirectory(atPath: "\(h)/Library/Application Support")) ?? []
         let cacheNames = (try? fm.contentsOfDirectory(atPath: "\(h)/Library/Caches")) ?? []
-        let containerNames = (try? fm.contentsOfDirectory(atPath: "\(h)/Library/Containers")) ?? []
-        let groupContainerNames = (try? fm.contentsOfDirectory(atPath: "\(h)/Library/Group Containers")) ?? []
+        let containerNames = hasFDA ? (try? fm.contentsOfDirectory(atPath: "\(h)/Library/Containers")) ?? [] : []
+        let groupContainerNames = hasFDA ? (try? fm.contentsOfDirectory(atPath: "\(h)/Library/Group Containers")) ?? [] : []
         let prefNames = (try? fm.contentsOfDirectory(atPath: "\(h)/Library/Preferences")) ?? []
         let userLaunchAgents = (try? fm.contentsOfDirectory(atPath: "\(h)/Library/LaunchAgents")) ?? []
         let sysLaunchDaemons = (try? fm.contentsOfDirectory(atPath: "/Library/LaunchDaemons")) ?? []
@@ -92,7 +92,8 @@ enum AppInventoryEngine {
                                 safety: cand.safety,
                                 physicalBytes: m.physicalBytes,
                                 logicalBytes: m.logicalBytes,
-                                isTCCProtected: m.isProtected
+                                isTCCProtected: m.isProtected,
+                                isPartial: m.isPartial
                             ))
                         }
                     }
@@ -111,7 +112,8 @@ enum AppInventoryEngine {
                         bundleBytes: bundleMeasure.physicalBytes,
                         components: measuredComponents,
                         isRunning: running,
-                        source: app.source
+                        source: app.source,
+                        isBundlePartial: bundleMeasure.isPartial
                     )
                 }
             }
@@ -124,6 +126,24 @@ enum AppInventoryEngine {
         }
 
         return entries.sorted { $0.totalBytes > $1.totalBytes }
+    }
+
+    /// Finds `.app` bundles up to three folders deep (`/Applications/World of Warcraft/_retail_/…`)
+    /// without looking inside bundles.
+    static func bundlePaths(in root: String, depth: Int = 3) -> [String] {
+        guard depth >= 0, let items = try? FileManager.default.contentsOfDirectory(atPath: root) else { return [] }
+        var found: [String] = []
+        for item in items.sorted() where !item.hasPrefix(".") {
+            let path = "\(root)/\(item)"
+            if item.hasSuffix(".app") {
+                found.append(path)
+            } else if !["bundle", "framework", "plugin", "kext"].contains((item as NSString).pathExtension.lowercased()) {
+                var st = stat()
+                guard lstat(path, &st) == 0, st.st_mode & S_IFMT == S_IFDIR else { continue }
+                found += bundlePaths(in: path, depth: depth - 1)
+            }
+        }
+        return found
     }
 
     private struct ComponentCandidate {
@@ -183,7 +203,7 @@ enum AppInventoryEngine {
             add("BraveOnDeviceSpeechModels (AI Ses)", "\(h)/Library/Application Support/BraveSoftware/Brave-Browser/BraveOnDeviceSpeechModels", .appSupport, .rebuildable)
             add("Default Profil (Eklentiler/Geçmiş/Ayarlar)", "\(h)/Library/Application Support/BraveSoftware/Brave-Browser/Default", .appSupport, .userData)
         } else if bid == "com.google.chrome" {
-            add("Chrome Caches (Saf Cache)", "\(h)/Library/Caches/Google", .cache, .safeCache)
+            add("Chrome Caches (Saf Cache)", "\(h)/Library/Caches/Google/Chrome", .cache, .safeCache)
             add("component_crx_cache (Saf Cache)", "\(h)/Library/Application Support/Google/Chrome/component_crx_cache", .cache, .safeCache)
             add("Chrome Profil & Eklentiler", "\(h)/Library/Application Support/Google/Chrome/Default", .appSupport, .userData)
             add("Chrome App Support (Tümü)", "\(h)/Library/Application Support/Google", .appSupport, .userData)

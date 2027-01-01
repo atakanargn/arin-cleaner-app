@@ -56,7 +56,7 @@ struct AppsView: View {
                     HStack(spacing: 6) {
                         Image(systemName: "magnifyingglass")
                             .font(.system(size: 11))
-                            .foregroundStyle(.white.opacity(0.45))
+                            .foregroundStyle(ArinTheme.ink.opacity(0.45))
                         TextField(L("Uygulama veya Bundle ID ara...", "Search app or Bundle ID..."), text: $searchText)
                             .textFieldStyle(.plain)
                             .font(.system(size: 11.5))
@@ -65,14 +65,14 @@ struct AppsView: View {
                     .padding(.vertical, 6)
                     .background(
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(Color.white.opacity(0.06))
-                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Color.white.opacity(0.1), lineWidth: 1))
+                            .fill(ArinTheme.ink.opacity(0.06))
+                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(ArinTheme.ink.opacity(0.1), lineWidth: 1))
                     )
 
                     HStack {
                         Text("\(filteredApps.count) \(L("uygulama", "apps"))")
                             .font(.system(size: 10.5, design: .monospaced))
-                            .foregroundStyle(.white.opacity(0.5))
+                            .foregroundStyle(ArinTheme.ink.opacity(0.5))
                         Spacer()
                         Picker("", selection: $sortMode) {
                             ForEach(SortMode.allCases) { mode in
@@ -86,7 +86,7 @@ struct AppsView: View {
                 }
                 .padding(12)
 
-                Divider().overlay(Color.white.opacity(0.07))
+                Divider().overlay(ArinTheme.ink.opacity(0.07))
 
                 ScrollView {
                     LazyVStack(spacing: 6) {
@@ -99,9 +99,9 @@ struct AppsView: View {
                 }
             }
             .frame(width: 340)
-            .background(Color.black.opacity(0.16))
+            .background(ArinTheme.sunken)
 
-            Divider().overlay(Color.white.opacity(0.07))
+            Divider().overlay(ArinTheme.ink.opacity(0.07))
 
             // Right column: Component inspector
             if let app = selectedApp {
@@ -111,7 +111,7 @@ struct AppsView: View {
                     ProgressView().tint(ArinTheme.gold)
                     Text(L("Uygulamalar ve bileşenleri taranıyor...", "Scanning apps and components..."))
                         .font(.system(size: 12.5))
-                        .foregroundStyle(.white.opacity(0.55))
+                        .foregroundStyle(ArinTheme.ink.opacity(0.55))
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -132,7 +132,7 @@ struct AppsView: View {
                         HStack(spacing: 5) {
                             Text(app.name)
                                 .font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(ArinTheme.ink)
                                 .lineLimit(1)
                             if app.isRunning {
                                 Circle()
@@ -142,16 +142,16 @@ struct AppsView: View {
                         }
                         Text("v\(app.version) · \(app.components.count) \(L("bileşen", "parts"))")
                             .font(.system(size: 9.5, design: .monospaced))
-                            .foregroundStyle(.white.opacity(0.45))
+                            .foregroundStyle(ArinTheme.ink.opacity(0.45))
                             .lineLimit(1)
                     }
 
                     Spacer()
 
                     VStack(alignment: .trailing, spacing: 1) {
-                        Text(ByteFormat.string(app.totalBytes))
+                        Text((app.isPartial ? "≥ " : "") + ByteFormat.string(app.totalBytes))
                             .font(.system(size: 11.5, weight: .bold, design: .monospaced))
-                            .foregroundStyle(isSelected ? ArinTheme.gold : .white)
+                            .foregroundStyle(isSelected ? ArinTheme.gold : ArinTheme.ink)
                         if app.cacheBytes > 1_000_000 {
                             Text("Cache \(ByteFormat.compact(app.cacheBytes))")
                                 .font(.system(size: 9, weight: .semibold, design: .monospaced))
@@ -166,7 +166,7 @@ struct AppsView: View {
                     let totalFrac = min(1.0, Double(app.totalBytes) / Double(maxFootprint))
                     let cacheFrac = app.totalBytes > 0 ? Double(app.cacheBytes) / Double(app.totalBytes) : 0
                     ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.06))
+                        Capsule().fill(ArinTheme.ink.opacity(0.06))
                         Capsule()
                             .fill(ArinTheme.gold.opacity(0.65))
                             .frame(width: max(3, CGFloat(totalFrac) * w))
@@ -183,10 +183,10 @@ struct AppsView: View {
             .padding(.vertical, 8)
             .background(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(isSelected ? Color.white.opacity(0.11) : Color.white.opacity(0.03))
+                    .fill(isSelected ? ArinTheme.ink.opacity(0.11) : ArinTheme.ink.opacity(0.03))
                     .overlay(
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .stroke(isSelected ? ArinTheme.gold.opacity(0.55) : Color.white.opacity(0.06), lineWidth: 1)
+                            .stroke(isSelected ? ArinTheme.gold.opacity(0.55) : ArinTheme.ink.opacity(0.06), lineWidth: 1)
                     )
             )
         }
@@ -206,20 +206,20 @@ struct AppsView: View {
                         HStack(spacing: 8) {
                             Text(app.name)
                                 .font(.system(size: 18, weight: .bold, design: .rounded))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(ArinTheme.ink)
                             Text("v\(app.version)")
                                 .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                                .foregroundStyle(.white.opacity(0.55))
+                                .foregroundStyle(ArinTheme.ink.opacity(0.55))
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 2)
-                                .background(Capsule().fill(Color.white.opacity(0.08)))
+                                .background(Capsule().fill(ArinTheme.ink.opacity(0.08)))
                             if app.isRunning {
                                 RunningWarningBadge(appName: L("Çalışıyor", "Running"))
                             }
                         }
                         Text("\(app.bundleID)  ·  \(app.bundlePath)")
                             .font(.system(size: 10.5, design: .monospaced))
-                            .foregroundStyle(.white.opacity(0.45))
+                            .foregroundStyle(ArinTheme.ink.opacity(0.45))
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
@@ -236,7 +236,7 @@ struct AppsView: View {
                         } label: {
                             Label(L("Sadece Cache'leri Sepete Ekle", "Stage Caches Only"), systemImage: "sparkles")
                                 .font(.system(size: 11.5, weight: .bold))
-                                .foregroundStyle(.black)
+                                .foregroundStyle(ArinTheme.onAccent)
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 7.5)
                                 .background(Capsule().fill(ArinTheme.emerald))
@@ -249,7 +249,7 @@ struct AppsView: View {
                 // 3 Metric Summary Boxes
                 HStack(spacing: 12) {
                     appMetricBox(L("Toplam Ayak İzi", "Total Footprint"), app.totalBytes, ArinTheme.gold)
-                    appMetricBox(L("Uygulama (.app)", "App Bundle"), app.bundleBytes, .white)
+                    appMetricBox(L("Uygulama (.app)", "App Bundle"), app.bundleBytes, ArinTheme.ink)
                     appMetricBox(L("Saf Önbellek", "Safe Cache"), app.cacheBytes, ArinTheme.emerald)
                     appMetricBox(L("Veri & SDK", "Data & SDK"), app.dataBytes, ArinTheme.turkuaz)
                 }
@@ -259,7 +259,7 @@ struct AppsView: View {
                     HStack {
                         Text(L("Tespit Edilen Bileşenler (\(app.components.count))", "Detected Components (\(app.components.count))"))
                             .font(.system(size: 13.5, weight: .bold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(ArinTheme.ink)
                         Spacer()
                         if app.hasTCCProtected && !coordinator.hasFullDiskAccess {
                             Button {
@@ -277,39 +277,39 @@ struct AppsView: View {
                     HStack(spacing: 11) {
                         Image(systemName: AppComponentKind.bundle.icon)
                             .font(.system(size: 13))
-                            .foregroundStyle(.white.opacity(0.7))
+                            .foregroundStyle(ArinTheme.ink.opacity(0.7))
                             .frame(width: 24)
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 6) {
                                 Text("\(app.name).app")
                                     .font(.system(size: 12, weight: .bold))
-                                    .foregroundStyle(.white)
+                                    .foregroundStyle(ArinTheme.ink)
                                 Text(L("Kurulu Uygulama", "Installed Bundle"))
                                     .font(.system(size: 9.5, weight: .semibold))
-                                    .foregroundStyle(.white.opacity(0.6))
+                                    .foregroundStyle(ArinTheme.ink.opacity(0.6))
                                     .padding(.horizontal, 6)
                                     .padding(.vertical, 2)
-                                    .background(Capsule().fill(Color.white.opacity(0.08)))
+                                    .background(Capsule().fill(ArinTheme.ink.opacity(0.08)))
                             }
                             Text(app.bundlePath)
                                 .font(.system(size: 10, design: .monospaced))
-                                .foregroundStyle(.white.opacity(0.42))
+                                .foregroundStyle(ArinTheme.ink.opacity(0.42))
                         }
                         Spacer()
-                        SizePill(bytes: app.bundleBytes, color: .white)
+                        SizePill(bytes: app.bundleBytes, color: ArinTheme.ink)
                         RevealFinderButton(path: app.bundlePath)
                     }
                     .padding(11)
                     .background(
                         RoundedRectangle(cornerRadius: 11, style: .continuous)
-                            .fill(Color.white.opacity(0.04))
-                            .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).stroke(Color.white.opacity(0.07), lineWidth: 1))
+                            .fill(ArinTheme.ink.opacity(0.04))
+                            .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).stroke(ArinTheme.ink.opacity(0.07), lineWidth: 1))
                     )
 
                     if app.components.isEmpty {
                         Text(L("Ek kullanıcı kütüphanesi bileşeni tespit edilmedi (veya çok küçük).", "No additional library components detected."))
                             .font(.system(size: 11.5))
-                            .foregroundStyle(.white.opacity(0.48))
+                            .foregroundStyle(ArinTheme.ink.opacity(0.48))
                             .padding(.vertical, 12)
                     } else {
                         ForEach(app.components) { comp in
@@ -326,7 +326,7 @@ struct AppsView: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title)
                 .font(.system(size: 10.5, weight: .medium))
-                .foregroundStyle(.white.opacity(0.5))
+                .foregroundStyle(ArinTheme.ink.opacity(0.5))
             Text(ByteFormat.string(bytes))
                 .font(.system(size: 15.5, weight: .bold, design: .monospaced))
                 .foregroundStyle(color)
@@ -338,7 +338,7 @@ struct AppsView: View {
     private func componentRow(_ comp: AppComponent, app: AppEntry) -> some View {
         let basketItem = coordinator.basketItem(from: comp, app: app)
         let staged = coordinator.isInBasket(basketItem.id)
-        let canStage = SafetyGuard.validatePathForDeletion(comp.path).allowed && comp.safety != .systemProtected
+        let canStage = coordinator.canStage(comp.path) && comp.safety != .systemProtected
 
         return HStack(spacing: 11) {
             Image(systemName: comp.kind.icon)
@@ -350,7 +350,7 @@ struct AppsView: View {
                 HStack(spacing: 6) {
                     Text(comp.label)
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(ArinTheme.ink)
                     SafetyBadge(tier: comp.safety, compact: true)
                     if comp.isTCCProtected {
                         Text(L("TCC Korumalı", "TCC Protected"))
@@ -363,7 +363,7 @@ struct AppsView: View {
                 }
                 Text(ByteFormat.shortPath(comp.path))
                     .font(.system(size: 10, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.42))
+                    .foregroundStyle(ArinTheme.ink.opacity(0.42))
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
@@ -375,7 +375,7 @@ struct AppsView: View {
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(.orange)
             } else {
-                SizePill(bytes: comp.physicalBytes, color: comp.safety.color)
+                SizePill(bytes: comp.physicalBytes, color: comp.safety.color, isPartial: comp.isPartial)
             }
 
             RevealFinderButton(path: comp.path)
@@ -387,10 +387,10 @@ struct AppsView: View {
         .padding(11)
         .background(
             RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(staged ? ArinTheme.emerald.opacity(0.08) : Color.white.opacity(0.04))
+                .fill(staged ? ArinTheme.emerald.opacity(0.08) : ArinTheme.ink.opacity(0.04))
                 .overlay(
                     RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .stroke(staged ? ArinTheme.emerald.opacity(0.45) : Color.white.opacity(0.07), lineWidth: 1)
+                        .stroke(staged ? ArinTheme.emerald.opacity(0.45) : ArinTheme.ink.opacity(0.07), lineWidth: 1)
                 )
         )
     }

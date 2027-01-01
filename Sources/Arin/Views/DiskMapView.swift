@@ -51,10 +51,10 @@ struct DiskMapView: View {
                                     Text(preset.title)
                                         .font(.system(size: 11, weight: .semibold))
                                 }
-                                .foregroundStyle(active ? .black : .white.opacity(0.76))
+                                .foregroundStyle(active ? ArinTheme.canvas : ArinTheme.ink.opacity(0.76))
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 6)
-                                .background(Capsule().fill(active ? Color.white : Color.white.opacity(0.07)))
+                                .background(Capsule().fill(active ? ArinTheme.ink : ArinTheme.ink.opacity(0.07)))
                             }
                             .buttonStyle(.plain)
                         }
@@ -70,7 +70,7 @@ struct DiskMapView: View {
                                 Text(coordinator.diskMapCustomPath.map { ($0 as NSString).lastPathComponent } ?? L("Klasör Seç...", "Pick Folder..."))
                                     .font(.system(size: 11, weight: .semibold))
                             }
-                            .foregroundStyle(coordinator.selectedDiskMapPresetID == "custom" ? .black : ArinTheme.turkuaz)
+                            .foregroundStyle(coordinator.selectedDiskMapPresetID == "custom" ? ArinTheme.onAccent : ArinTheme.turkuaz)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
                             .background(
@@ -99,16 +99,16 @@ struct DiskMapView: View {
                                 Text(style.title)
                                     .font(.system(size: 11, weight: .semibold))
                             }
-                            .foregroundStyle(active ? .black : .white.opacity(0.65))
+                            .foregroundStyle(active ? ArinTheme.canvas : ArinTheme.ink.opacity(0.65))
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5.5)
-                            .background(Capsule().fill(active ? Color.white : Color.clear))
+                            .background(Capsule().fill(active ? ArinTheme.ink : Color.clear))
                         }
                         .buttonStyle(.plain)
                     }
                 }
                 .padding(3)
-                .background(Capsule().fill(Color.white.opacity(0.07)))
+                .background(Capsule().fill(ArinTheme.ink.opacity(0.07)))
             }
             .padding(.horizontal, 22)
             .padding(.vertical, 11)
@@ -124,9 +124,9 @@ struct DiskMapView: View {
                         } label: {
                             Image(systemName: "chevron.left")
                                 .font(.system(size: 10.5, weight: .bold))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(ArinTheme.ink)
                                 .frame(width: 24, height: 22)
-                                .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.1)))
+                                .background(RoundedRectangle(cornerRadius: 6).fill(ArinTheme.ink.opacity(0.1)))
                         }
                         .buttonStyle(.plain)
                     }
@@ -137,7 +137,7 @@ struct DiskMapView: View {
                                 if idx > 0 {
                                     Image(systemName: "chevron.right")
                                         .font(.system(size: 8.5, weight: .bold))
-                                        .foregroundStyle(.white.opacity(0.35))
+                                        .foregroundStyle(ArinTheme.ink.opacity(0.35))
                                 }
                                 Button {
                                     selectedNode = nil
@@ -151,10 +151,10 @@ struct DiskMapView: View {
                                             .font(.system(size: 9.5, design: .monospaced))
                                             .foregroundStyle(ArinTheme.turkuaz)
                                     }
-                                    .foregroundStyle(idx == coordinator.diskMapNavigationStack.count - 1 ? .white : .white.opacity(0.6))
+                                    .foregroundStyle(idx == coordinator.diskMapNavigationStack.count - 1 ? ArinTheme.ink : ArinTheme.ink.opacity(0.6))
                                     .padding(.horizontal, 7)
                                     .padding(.vertical, 3)
-                                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(idx == coordinator.diskMapNavigationStack.count - 1 ? 0.1 : 0.04)))
+                                    .background(RoundedRectangle(cornerRadius: 6).fill(ArinTheme.ink.opacity(idx == coordinator.diskMapNavigationStack.count - 1 ? 0.1 : 0.04)))
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -171,7 +171,7 @@ struct DiskMapView: View {
                 .padding(.bottom, 8)
             }
 
-            Divider().overlay(Color.white.opacity(0.07))
+            Divider().overlay(ArinTheme.ink.opacity(0.07))
 
             // Main Split: Visual Canvas + Right Inspector List
             HStack(spacing: 0) {
@@ -182,12 +182,12 @@ struct DiskMapView: View {
                             VStack(spacing: 8) {
                                 Image(systemName: current.isProtected ? "lock.shield.fill" : "folder")
                                     .font(.system(size: 30))
-                                    .foregroundStyle(current.isProtected ? .orange : .white.opacity(0.4))
+                                    .foregroundStyle(current.isProtected ? .orange : ArinTheme.ink.opacity(0.4))
                                 Text(current.isProtected
                                     ? L("Bu dizin macOS TCC koruması altında. Tam Disk Erişimi vererek tarayabilirsiniz.", "This directory is TCC-protected. Grant Full Disk Access to scan it.")
                                     : L("Bu klasör boş veya yalnızca küçük dosyalar içeriyor.", "This folder is empty or contains only tiny files."))
                                     .font(.system(size: 12.5))
-                                    .foregroundStyle(.white.opacity(0.6))
+                                    .foregroundStyle(ArinTheme.ink.opacity(0.6))
                                     .multilineTextAlignment(.center)
                                     .padding(.horizontal, 24)
                             }
@@ -230,7 +230,7 @@ struct DiskMapView: View {
                             ProgressView().tint(ArinTheme.violet)
                             Text(L("Disk haritası oluşturuluyor...", "Building visual disk map..."))
                                 .font(.system(size: 12.5))
-                                .foregroundStyle(.white.opacity(0.6))
+                                .foregroundStyle(ArinTheme.ink.opacity(0.6))
                         }
                     }
 
@@ -244,14 +244,15 @@ struct DiskMapView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                Divider().overlay(Color.white.opacity(0.07))
+                Divider().overlay(ArinTheme.ink.opacity(0.07))
 
                 // Right: Sorted Children Inspector & Manual Staging List
                 inspectorSidebar
                     .frame(width: 330)
-                    .background(Color.black.opacity(0.16))
+                    .background(ArinTheme.sunken)
             }
         }
+        .onAppear { coordinator.loadDiskMapIfNeeded() }
     }
 
     private func hudBar(for node: DiskNode, parentBytes: Int64) -> some View {
@@ -263,26 +264,26 @@ struct DiskMapView: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(node.name)
                     .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(ArinTheme.ink)
                     .lineLimit(1)
                 Text(node.isAggregateOther ? L("Küçük öğelerin toplamı", "Sum of smaller items") : ByteFormat.shortPath(node.path))
                     .font(.system(size: 10, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.45))
+                    .foregroundStyle(ArinTheme.ink.opacity(0.45))
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
             Spacer()
             Text(String(format: "%.1f%% · %d %@", pct, node.fileCount, L("dosya", "files")))
                 .font(.system(size: 10.5, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.55))
-            SizePill(bytes: node.physicalBytes, color: ArinTheme.turkuaz)
+                .foregroundStyle(ArinTheme.ink.opacity(0.55))
+            SizePill(bytes: node.physicalBytes, color: ArinTheme.turkuaz, isPartial: node.isPartial)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.white.opacity(0.055))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.white.opacity(0.09), lineWidth: 1))
+                .fill(ArinTheme.ink.opacity(0.055))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(ArinTheme.ink.opacity(0.09), lineWidth: 1))
         )
     }
 
@@ -293,7 +294,7 @@ struct DiskMapView: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(current.name)
                             .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(ArinTheme.ink)
                             .lineLimit(1)
                         Text("\(current.children.count) \(L("öğe", "entries")) · \(ByteFormat.string(current.physicalBytes))")
                             .font(.system(size: 10.5, design: .monospaced))
@@ -306,16 +307,16 @@ struct DiskMapView: View {
                     } label: {
                         Image(systemName: "terminal")
                             .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.65))
+                            .foregroundStyle(ArinTheme.ink.opacity(0.65))
                             .frame(width: 26, height: 26)
-                            .background(RoundedRectangle(cornerRadius: 7).fill(Color.white.opacity(0.07)))
+                            .background(RoundedRectangle(cornerRadius: 7).fill(ArinTheme.ink.opacity(0.07)))
                     }
                     .buttonStyle(.plain)
                     .help(L("Terminal'de Aç", "Open in Terminal"))
                 }
                 .padding(12)
 
-                Divider().overlay(Color.white.opacity(0.07))
+                Divider().overlay(ArinTheme.ink.opacity(0.07))
 
                 ScrollView {
                     LazyVStack(spacing: 5) {
@@ -323,7 +324,7 @@ struct DiskMapView: View {
                         ForEach(Array(current.children.enumerated()), id: \.element.id) { idx, child in
                             let color = ArinTheme.colorForIndex(idx)
                             let isHighlighted = (hoveredNode?.id == child.id || selectedNode?.id == child.id)
-                            let canStage = !child.isAggregateOther && !child.isProtected && SafetyGuard.validatePathForDeletion(child.path).allowed
+                            let canStage = !child.isAggregateOther && !child.isProtected && coordinator.canStage(child.path)
                             let staged = coordinator.isInBasket(child.path)
 
                             VStack(alignment: .leading, spacing: 5) {
@@ -335,7 +336,7 @@ struct DiskMapView: View {
                                     VStack(alignment: .leading, spacing: 1) {
                                         Text(child.name)
                                             .font(.system(size: 11.5, weight: .semibold))
-                                            .foregroundStyle(.white)
+                                            .foregroundStyle(ArinTheme.ink)
                                             .lineLimit(1)
                                         if child.isProtected {
                                             Text(L("TCC Korumalı", "TCC Protected"))
@@ -353,9 +354,9 @@ struct DiskMapView: View {
 
                                     Spacer()
 
-                                    Text(ByteFormat.string(child.physicalBytes))
+                                    Text((child.isPartial ? "≥ " : "") + ByteFormat.string(child.physicalBytes))
                                         .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                                        .foregroundStyle(.white.opacity(0.9))
+                                        .foregroundStyle(ArinTheme.ink.opacity(0.9))
 
                                     if !child.isAggregateOther {
                                         Button {
@@ -363,7 +364,7 @@ struct DiskMapView: View {
                                         } label: {
                                             Image(systemName: "folder")
                                                 .font(.system(size: 10))
-                                                .foregroundStyle(.white.opacity(0.5))
+                                                .foregroundStyle(ArinTheme.ink.opacity(0.5))
                                         }
                                         .buttonStyle(.plain)
 
@@ -373,7 +374,7 @@ struct DiskMapView: View {
                                             } label: {
                                                 Image(systemName: staged ? "checkmark.circle.fill" : "plus.circle")
                                                     .font(.system(size: 12))
-                                                    .foregroundStyle(staged ? ArinTheme.emerald : .white.opacity(0.55))
+                                                    .foregroundStyle(staged ? ArinTheme.emerald : ArinTheme.ink.opacity(0.55))
                                             }
                                             .buttonStyle(.plain)
                                             .help(staged ? L("Sepetten Çıkar", "Unstage") : L("Sepete Ekle", "Add to Basket"))
@@ -384,7 +385,7 @@ struct DiskMapView: View {
                                 GeometryReader { g in
                                     let frac = min(1.0, Double(child.physicalBytes) / Double(maxChild))
                                     ZStack(alignment: .leading) {
-                                        Capsule().fill(Color.white.opacity(0.05))
+                                        Capsule().fill(ArinTheme.ink.opacity(0.05))
                                         Capsule().fill(color.opacity(0.75)).frame(width: max(2, CGFloat(frac) * g.size.width))
                                     }
                                 }
@@ -394,7 +395,7 @@ struct DiskMapView: View {
                             .padding(.vertical, 7)
                             .background(
                                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(isHighlighted ? Color.white.opacity(0.11) : Color.white.opacity(0.03))
+                                    .fill(isHighlighted ? ArinTheme.ink.opacity(0.11) : ArinTheme.ink.opacity(0.03))
                                     .overlay(
                                         RoundedRectangle(cornerRadius: 8, style: .continuous)
                                             .stroke(staged ? ArinTheme.emerald.opacity(0.5) : (isHighlighted ? color.opacity(0.6) : Color.clear), lineWidth: 1)
@@ -455,7 +456,7 @@ private struct SquarifiedTreemapCanvas: View {
 
                     ctx.stroke(
                         path,
-                        with: .color(isHover || isSel ? Color.white.opacity(0.95) : Color.black.opacity(0.35)),
+                        with: .color(isHover || isSel ? ArinTheme.ink.opacity(0.95) : ArinTheme.sunken),
                         lineWidth: isHover || isSel ? 1.8 : 0.8
                     )
 
@@ -463,10 +464,10 @@ private struct SquarifiedTreemapCanvas: View {
                     if inset.width >= 68 && inset.height >= 36 {
                         let nameText = Text(tile.node.name)
                             .font(.system(size: min(12.5, max(9.5, inset.height * 0.16)), weight: .bold))
-                            .foregroundColor(.white)
+                            .foregroundColor(ArinTheme.ink)
                         let sizeText = Text(ByteFormat.compact(tile.node.physicalBytes))
                             .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                            .foregroundColor(.white.opacity(0.86))
+                            .foregroundColor(ArinTheme.ink.opacity(0.86))
 
                         let textRect = inset.insetBy(dx: 7, dy: 6)
                         ctx.draw(nameText, in: CGRect(x: textRect.minX, y: textRect.minY, width: textRect.width, height: 16))
@@ -505,8 +506,8 @@ private struct SquarifiedTreemapCanvas: View {
         }
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.black.opacity(0.28))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.white.opacity(0.08), lineWidth: 1))
+                .fill(ArinTheme.sunken)
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(ArinTheme.ink.opacity(0.08), lineWidth: 1))
         )
     }
 
@@ -603,7 +604,7 @@ private struct SunburstCanvas: View {
 
                         ctx.fill(p, with: .color(arc.color.opacity(isHover ? 0.96 : (arc.ring == 0 ? 0.78 : 0.56))))
                         if isHover {
-                            ctx.stroke(p, with: .color(.white), lineWidth: 1.6)
+                            ctx.stroke(p, with: .color(ArinTheme.ink), lineWidth: 1.6)
                         }
                     }
                 }
@@ -633,10 +634,10 @@ private struct SunburstCanvas: View {
                 VStack(spacing: 2) {
                     Text(ByteFormat.string(displayNode.physicalBytes))
                         .font(.system(size: 16, weight: .bold, design: .monospaced))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(ArinTheme.ink)
                     Text(displayNode.name)
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.7))
+                        .foregroundStyle(ArinTheme.ink.opacity(0.7))
                         .lineLimit(2)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: innerR0 * 1.65)
@@ -646,8 +647,8 @@ private struct SunburstCanvas: View {
         }
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.black.opacity(0.28))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.white.opacity(0.08), lineWidth: 1))
+                .fill(ArinTheme.sunken)
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(ArinTheme.ink.opacity(0.08), lineWidth: 1))
         )
     }
 

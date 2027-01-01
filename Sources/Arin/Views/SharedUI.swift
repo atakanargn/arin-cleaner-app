@@ -1,17 +1,31 @@
 import SwiftUI
 
-// MARK: - Design Tokens (Yaldır Obsidian Glass System)
+import AppKit
+
+// MARK: - Design Tokens
 
 enum ArinTheme {
-    static let canvas = Color(red: 0.045, green: 0.052, blue: 0.072)
-    static let cardFill = Color.white.opacity(0.048)
-    static let cardHoverFill = Color.white.opacity(0.08)
-    static let cardStroke = Color.white.opacity(0.085)
-    static let turkuaz = Color(red: 0.20, green: 0.92, blue: 0.96)
-    static let emerald = Color(red: 0.18, green: 0.86, blue: 0.56)
-    static let gold = Color(red: 0.98, green: 0.78, blue: 0.34)
-    static let coral = Color(red: 0.98, green: 0.42, blue: 0.46)
-    static let violet = Color(red: 0.64, green: 0.52, blue: 0.98)
+    /// A colour that follows the system appearance.
+    private static func adaptive(dark: (Double, Double, Double, Double), light: (Double, Double, Double, Double)) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            let c = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+            return NSColor(srgbRed: c.0, green: c.1, blue: c.2, alpha: c.3)
+        })
+    }
+
+    static let canvas = adaptive(dark: (0.065, 0.072, 0.09, 1), light: (0.97, 0.975, 0.98, 1))
+    /// Text and neutral fills: white on dark, near-black on light.
+    static let ink = adaptive(dark: (1, 1, 1, 1), light: (0.07, 0.09, 0.12, 1))
+    /// Text on top of an accent-coloured button.
+    static let onAccent = adaptive(dark: (0, 0, 0, 1), light: (1, 1, 1, 1))
+    static let sunken = adaptive(dark: (0, 0, 0, 0.2), light: (0, 0, 0, 0.035))
+    static let cardFill = ink.opacity(0.045)
+    static let cardStroke = ink.opacity(0.08)
+    static let turkuaz = adaptive(dark: (0.20, 0.86, 0.92, 1), light: (0.0, 0.45, 0.53, 1))
+    static let emerald = adaptive(dark: (0.18, 0.86, 0.56, 1), light: (0.02, 0.48, 0.30, 1))
+    static let gold = adaptive(dark: (0.98, 0.78, 0.34, 1), light: (0.60, 0.38, 0.0, 1))
+    static let coral = adaptive(dark: (0.98, 0.42, 0.46, 1), light: (0.78, 0.16, 0.22, 1))
+    static let violet = adaptive(dark: (0.64, 0.52, 0.98, 1), light: (0.40, 0.28, 0.80, 1))
 
     static let treemapPalette: [Color] = [
         Color(red: 0.18, green: 0.78, blue: 0.88),
@@ -123,10 +137,12 @@ struct AdminAuthBadge: View {
 
 struct SizePill: View {
     let bytes: Int64
-    var color: Color = .white
+    var color: Color = ArinTheme.ink
+    /// The scan stopped early, so the size is a lower bound.
+    var isPartial = false
 
     var body: some View {
-        Text(ByteFormat.string(bytes))
+        Text((isPartial ? "≥ " : "") + ByteFormat.string(bytes))
             .font(.system(size: 11.5, weight: .bold, design: .monospaced))
             .foregroundStyle(color)
             .padding(.horizontal, 8)
@@ -135,6 +151,8 @@ struct SizePill: View {
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
                     .fill(color.opacity(0.11))
             )
+            .fixedSize()
+            .help(isPartial ? L("Klasör çok büyük, ölçüm yarıda kesildi: gerçek boyut daha fazla.", "Folder is very large and the scan stopped early: the real size is higher.") : "")
     }
 }
 
@@ -143,7 +161,6 @@ struct SizePill: View {
 struct StorageRingGauge: View {
     let usedRatio: Double
     let safeReclaimableRatio: Double
-    let usedText: String
     let freeText: String
     var size: CGFloat = 152
 
@@ -157,18 +174,15 @@ struct StorageRingGauge: View {
                 // Track
                 var track = Path()
                 track.addArc(center: center, radius: radius, startAngle: .degrees(0), endAngle: .degrees(360), clockwise: false)
-                ctx.stroke(track, with: .color(Color.white.opacity(0.08)), lineWidth: lineW)
+                ctx.stroke(track, with: .color(ArinTheme.ink.opacity(0.08)), lineWidth: lineW)
 
                 // Used Arc
                 let usedEnd = -90.0 + 360.0 * min(1.0, max(0.0, usedRatio))
                 var usedArc = Path()
                 usedArc.addArc(center: center, radius: radius, startAngle: .degrees(-90), endAngle: .degrees(usedEnd), clockwise: false)
-                let usedGrad = Gradient(colors: usedRatio > 0.82
-                    ? [ArinTheme.turkuaz, ArinTheme.gold, ArinTheme.coral]
-                    : [ArinTheme.turkuaz, ArinTheme.emerald])
                 ctx.stroke(
                     usedArc,
-                    with: .conicGradient(usedGrad, center: center, angle: .degrees(-90)),
+                    with: .color(usedRatio > 0.85 ? ArinTheme.coral : ArinTheme.turkuaz),
                     style: StrokeStyle(lineWidth: lineW, lineCap: .round)
                 )
 
@@ -189,10 +203,7 @@ struct StorageRingGauge: View {
             VStack(spacing: 2) {
                 Text("%\(Int((usedRatio * 100).rounded()))")
                     .font(.system(size: 26, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white)
-                Text(usedText)
-                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.72))
+                    .foregroundStyle(ArinTheme.ink)
                 Text("\(freeText) \(L("boş", "free"))")
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(ArinTheme.emerald)
@@ -226,11 +237,94 @@ struct CategoryStackedBar: View {
             .padding(3)
             .background(
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(Color.white.opacity(0.06))
-                    .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).stroke(Color.white.opacity(0.08), lineWidth: 1))
+                    .fill(ArinTheme.ink.opacity(0.06))
+                    .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).stroke(ArinTheme.ink.opacity(0.08), lineWidth: 1))
             )
         }
         .frame(height: height + 6)
+    }
+}
+
+// MARK: - Compact List Row
+
+/// One-line row used by every cleanup list. The path appears on hover, details in the tooltip.
+struct ItemRow<Badges: View>: View {
+    let title: String
+    let icon: String
+    var tint: Color
+    var path: String? = nil
+    var detail: String = ""
+    let bytes: Int64
+    var isPartial = false
+    let isStaged: Bool
+    var canStage = true
+    let onToggle: () -> Void
+    @ViewBuilder var badges: Badges
+
+    @State private var isHovered = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(tint)
+                .frame(width: 20)
+            Text(title)
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(ArinTheme.ink)
+                .lineLimit(1)
+                .layoutPriority(1)
+            badges
+            if isHovered, let path {
+                Text(ByteFormat.shortPath(path))
+                    .font(.system(size: 10.5, design: .monospaced))
+                    .foregroundStyle(ArinTheme.ink.opacity(0.5))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            Spacer(minLength: 8)
+            if let path { RevealFinderButton(path: path).opacity(isHovered ? 1 : 0.35) }
+            SizePill(bytes: bytes, color: tint, isPartial: isPartial)
+            BasketToggleButton(isStaged: isStaged, disabled: !canStage, action: onToggle)
+        }
+        .padding(.horizontal, 11)
+        .frame(height: 38)
+        .background(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(isStaged ? ArinTheme.emerald.opacity(0.10) : ArinTheme.ink.opacity(isHovered ? 0.07 : 0.035))
+        )
+        .contentShape(Rectangle())
+        .onHover { isHovered = $0 }
+        .help([detail, path.map(ByteFormat.shortPath) ?? ""].filter { !$0.isEmpty }.joined(separator: "\n"))
+    }
+}
+
+/// Small coloured label beside a row title.
+struct Tag: View {
+    let text: String
+    let color: Color
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 9.5, weight: .semibold))
+            .foregroundStyle(color)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Capsule().fill(color.opacity(0.13)))
+            .fixedSize()
+    }
+}
+
+struct EmptyNote: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 12.5))
+            .foregroundStyle(ArinTheme.ink.opacity(0.55))
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 40)
     }
 }
 
@@ -243,24 +337,17 @@ struct BasketToggleButton: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 5) {
-                Image(systemName: isStaged ? "checkmark.circle.fill" : "plus.circle")
-                    .font(.system(size: 11.5, weight: .semibold))
-                Text(isStaged ? L("Sepette", "Staged") : L("Sepete Ekle", "Stage"))
-                    .font(.system(size: 10.5, weight: .semibold))
-            }
-            .foregroundStyle(isStaged ? .black : .white.opacity(0.85))
-            .padding(.horizontal, 9)
-            .padding(.vertical, 5)
-            .background(
-                Capsule()
-                    .fill(isStaged ? ArinTheme.emerald : Color.white.opacity(0.09))
-                    .overlay(Capsule().stroke(isStaged ? Color.clear : Color.white.opacity(0.14), lineWidth: 1))
-            )
+            Image(systemName: isStaged ? "checkmark.circle.fill" : "plus.circle")
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(isStaged ? ArinTheme.emerald : ArinTheme.ink.opacity(0.6))
+                .frame(width: 26, height: 26)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(disabled)
-        .opacity(disabled ? 0.38 : 1)
+        .opacity(disabled ? 0.3 : 1)
+        .help(isStaged ? L("Sepetten Çıkar", "Unstage") : L("Sepete Ekle", "Stage"))
+        .accessibilityLabel(isStaged ? L("Sepetten Çıkar", "Unstage") : L("Sepete Ekle", "Stage"))
     }
 }
 
@@ -273,9 +360,9 @@ struct RevealFinderButton: View {
         } label: {
             Image(systemName: "folder")
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.65))
+                .foregroundStyle(ArinTheme.ink.opacity(0.65))
                 .frame(width: 26, height: 26)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.white.opacity(0.07)))
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(ArinTheme.ink.opacity(0.07)))
         }
         .buttonStyle(.plain)
         .help(L("Finder'da Göster", "Reveal in Finder"))
@@ -292,7 +379,7 @@ struct ScanningBanner: View {
                 .tint(ArinTheme.turkuaz)
             Text(message)
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.white.opacity(0.82))
+                .foregroundStyle(ArinTheme.ink.opacity(0.82))
             Spacer()
         }
         .padding(.horizontal, 14)

@@ -1,3 +1,4 @@
+#if DEBUG
 import SwiftUI
 import AppKit
 
@@ -12,6 +13,7 @@ enum DemoSnapshotExporter {
         c.isScanning = false
         c.lastScanDuration = 2.4
         c.lastScanDate = Date()
+        c.trashBytes = 3_420_000_000
 
         c.volumeStats = DiskVolumeStats(
             volumeName: "Macintosh HD",
@@ -286,35 +288,38 @@ enum DemoSnapshotExporter {
 
         let coordinator = makeDemoCoordinator()
         let lang = LanguageManager.shared
-        lang.language = .tr
+        let savedLanguage = lang.language
+        defer { lang.language = savedLanguage }
 
-        let shots: [(String, ArinTab, DiskMapView.MapVisualStyle, Int)] = [
-            ("01-overview.png", .overview, .treemap, 0),
-            ("02-safe-cache.png", .safeCache, .treemap, 0),
-            ("03-apps-components.png", .apps, .treemap, 0),
-            ("04-disk-map-treemap.png", .diskMap, .treemap, 0),
-            ("05-disk-map-sunburst.png", .diskMap, .sunburst, 0),
-            ("06-developer-projects.png", .devProjects, .treemap, 0),
-            ("07-orphans-system.png", .orphans, .treemap, 2)
+        let shots: [(String, ArinTab, DiskMapView.MapVisualStyle, CleanSection, Bool)] = [
+            ("01-overview", .overview, .treemap, .cache, true),
+            ("02-clean", .clean, .treemap, .cache, true),
+            ("03-apps", .apps, .treemap, .cache, true),
+            ("04-map-treemap", .diskMap, .treemap, .cache, true),
+            ("05-map-sunburst", .diskMap, .sunburst, .cache, true),
+            ("06-projects", .clean, .treemap, .projects, true),
+            ("07-system", .clean, .treemap, .system, true),
+            ("08-overview-light", .overview, .treemap, .cache, false),
+            ("09-clean-light", .clean, .treemap, .orphans, false)
         ]
 
         let size = NSSize(width: 1080, height: 720)
 
-        for (filename, tab, mapStyle, orphanSection) in shots {
+        for language in AppLanguage.allCases {
+        lang.language = language
+        for (name, tab, mapStyle, section, dark) in shots {
+            let filename = "\(name)-\(language.rawValue.lowercased()).png"
+            let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
             let rootView = WindowChromeFrame {
-                MainView(
-                    initialTab: tab,
-                    initialDiskMapStyle: mapStyle,
-                    initialOrphanSection: orphanSection
-                )
-                .environmentObject(coordinator)
-                .environmentObject(lang)
-                .preferredColorScheme(.dark)
+                MainView(initialTab: tab, initialDiskMapStyle: mapStyle, initialSection: section)
+                    .environmentObject(coordinator)
+                    .environmentObject(lang)
+                    .environment(\.colorScheme, dark ? .dark : .light)
             }
             .frame(width: size.width, height: size.height)
 
             let hosting = NSHostingView(rootView: rootView)
-            hosting.appearance = NSAppearance(named: .darkAqua)
+            hosting.appearance = appearance
             hosting.frame = NSRect(origin: .zero, size: size)
 
             let window = NSWindow(
@@ -323,7 +328,7 @@ enum DemoSnapshotExporter {
                 backing: .buffered,
                 defer: false
             )
-            window.appearance = NSAppearance(named: .darkAqua)
+            window.appearance = appearance
             window.isOpaque = false
             window.backgroundColor = .clear
             window.contentView = hosting
@@ -358,6 +363,7 @@ enum DemoSnapshotExporter {
             }
             window.close()
         }
+        }
     }
 }
 
@@ -383,3 +389,4 @@ private struct WindowChromeFrame<Content: View>: View {
         )
     }
 }
+#endif

@@ -24,7 +24,7 @@ struct MenuBarView: View {
             VStack(alignment: .leading, spacing: 5) {
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.10))
+                        Capsule().fill(ArinTheme.ink.opacity(0.10))
                         Capsule()
                             .fill(LinearGradient(colors: [ArinTheme.turkuaz, coordinator.volumeStats.usedRatio > 0.85 ? ArinTheme.coral : ArinTheme.emerald], startPoint: .leading, endPoint: .trailing))
                             .frame(width: max(6, CGFloat(coordinator.volumeStats.usedRatio) * geo.size.width))
@@ -85,7 +85,7 @@ struct MenuBarView: View {
                 }
                 .padding(.horizontal, 9)
                 .padding(.vertical, 6)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.08)))
+                .background(RoundedRectangle(cornerRadius: 8).fill(ArinTheme.ink.opacity(0.08)))
             }
             .buttonStyle(.plain)
             .disabled(coordinator.isScanning)

@@ -4,8 +4,8 @@ struct AboutView: View {
     @EnvironmentObject var lang: LanguageManager
     @Environment(\.dismiss) private var dismiss
 
-    static let repoURL = URL(string: "https://github.com/atakanargn/arin-disk-studio")!
-    static let versionString = "1.0.0"
+    static let repoURL = URL(string: "https://github.com/atakanargn/arin-cleaner-app")!
+    static let versionString = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
 
     var showCloseButton: Bool = false
 
@@ -19,7 +19,7 @@ struct AboutView: View {
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .font(.system(size: 18))
-                            .foregroundStyle(.white.opacity(0.45))
+                            .foregroundStyle(ArinTheme.ink.opacity(0.45))
                     }
                     .buttonStyle(.plain)
                 }
@@ -30,8 +30,8 @@ struct AboutView: View {
             VStack(spacing: 5) {
                 Text("Arın")
                     .font(.system(size: 24, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white)
-                Text("arin-disk-studio · v\(Self.versionString)")
+                    .foregroundStyle(ArinTheme.ink)
+                Text("arin-cleaner-app · v\(Self.versionString)")
                     .font(.system(size: 12, weight: .semibold, design: .monospaced))
                     .foregroundStyle(ArinTheme.turkuaz)
             }
@@ -41,14 +41,14 @@ struct AboutView: View {
                 "Ultra-lightweight native macOS disk visualizer, app component inspector, and zero-damage cache cleanup studio built with pure SwiftUI & POSIX scanning."
             ))
             .font(.system(size: 12.5))
-            .foregroundStyle(.white.opacity(0.72))
+            .foregroundStyle(ArinTheme.ink.opacity(0.72))
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 12)
 
             VStack(spacing: 8) {
                 infoRow(L("Geliştirici", "Developer"), "Atakan Argın")
-                infoRow(L("Mimari", "Architecture"), "SwiftUI + AppKit + POSIX lstat")
+                infoRow(L("Mimari", "Architecture"), "SwiftUI + AppKit + getattrlistbulk")
                 infoRow(L("Korumalar", "Safeguards"), "APFS st_dev · TCC · Trash Default")
                 infoRow(L("Lisans", "License"), "MIT License")
             }
@@ -58,7 +58,7 @@ struct AboutView: View {
                 HStack(spacing: 9) {
                     Image(systemName: "link")
                         .font(.system(size: 13, weight: .bold))
-                    Text("github.com/atakanargn/arin-disk-studio")
+                    Text("github.com/atakanargn/arin-cleaner-app")
                         .font(.system(size: 12.5, weight: .bold, design: .monospaced))
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -66,17 +66,13 @@ struct AboutView: View {
                     Image(systemName: "arrow.up.right")
                         .font(.system(size: 11.5, weight: .bold))
                 }
-                .foregroundStyle(.black)
+                .foregroundStyle(ArinTheme.onAccent)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 11)
                 .background(
                     RoundedRectangle(cornerRadius: 11, style: .continuous)
                         .fill(
-                            LinearGradient(
-                                colors: [ArinTheme.turkuaz, ArinTheme.emerald],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
+                            ArinTheme.emerald
                         )
                 )
             }
@@ -92,11 +88,11 @@ struct AboutView: View {
         HStack {
             Text(label)
                 .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(.white.opacity(0.5))
+                .foregroundStyle(ArinTheme.ink.opacity(0.5))
             Spacer()
             Text(value)
                 .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.9))
+                .foregroundStyle(ArinTheme.ink.opacity(0.9))
         }
     }
 }

@@ -21,10 +21,20 @@ final class AppCoordinator: ObservableObject {
     @Published var toolchains: [DevToolchainItem] = []
     @Published var dockerStatus: DockerStatusSummary = DockerStatusSummary()
     @Published var projectArtifacts: [ProjectArtifactItem] = []
-    @Published var projectScanRoots: [String] = {
-        let h = NSHomeDirectory()
-        return ["\(h)/Documents/Github", "\(h)/Desktop"].filter { FileManager.default.fileExists(atPath: $0) }
-    }()
+    @Published var projectScanRoots: [String] = UserDefaults.standard.stringArray(forKey: rootsKey) ?? defaultProjectRoots {
+        didSet { UserDefaults.standard.set(projectScanRoots, forKey: Self.rootsKey) }
+    }
+    private static let rootsKey = "Arin.ProjectRoots"
+    private static let defaultProjectRoots = ["Documents/Github", "Desktop"].map { "\(NSHomeDirectory())/\($0)" }
+
+    /// Roots the user picked; the defaults are only read with Full Disk Access.
+    private var userProjectRoots: Set<String> {
+        Set(projectScanRoots).subtracting(hasFullDiskAccess ? [] : Self.defaultProjectRoots)
+    }
+
+    /// Bytes in the user's Trash, or nil when it cannot be read without Full Disk Access.
+    @Published var trashBytes: Int64? = nil
+    @Published var isEmptyingTrash = false
     @Published var orphans: [OrphanItem] = []
     @Published var largeFiles: [LargeFileItem] = []
     @Published var advisories: [SystemAdvisory] = []
@@ -47,6 +57,7 @@ final class AppCoordinator: ObservableObject {
     @Published var actionLog: [ActionLogEntry] = []
 
     private var activeScanTask: Task<Void, Never>?
+    private var diskMapHasAccess = false
     private var activeDiskMapTask: Task<Void, Never>?
 
     var diskMapPresets: [DiskMapPreset] {
@@ -59,7 +70,10 @@ final class AppCoordinator: ObservableObject {
             DiskMapPreset(id: "syslib", titleTR: "/Library", titleEN: "/Library", path: "/Library", icon: "internaldrive.fill"),
             DiskMapPreset(id: "homebrew", titleTR: "Homebrew", titleEN: "Homebrew", path: "/opt/homebrew", icon: "mug.fill"),
             DiskMapPreset(id: "usrlocal", titleTR: "/usr/local", titleEN: "/usr/local", path: "/usr/local", icon: "terminal.fill")
-        ].filter { FileManager.default.fileExists(atPath: $0.path) }
+        ].filter {
+            // Checking a guarded folder without access is pointless; the map explains it when opened.
+            DiskScanner.isTCCBlockedPath($0.path) || FileManager.default.fileExists(atPath: $0.path)
+        }
     }
 
     var currentDiskMapNode: DiskNode? {
@@ -105,9 +119,13 @@ final class AppCoordinator: ObservableObject {
             self.scanStageLabel = L("Önbellekler, uygulamalar ve bileşenler taranıyor...", "Scanning caches, apps, and components...")
             self.appendLog(.info, title: L("Sistem Taraması Başladı", "System Scan Started"), detail: "SSD: \(ByteFormat.string(self.volumeStats.usedBytes)) / \(ByteFormat.string(self.volumeStats.totalBytes))")
 
+            MeasureCache.shared.reset()
+            self.pathFacts.removeAll()
+
             let runningSigs = SafetyGuard.runningAppSignatures()
             let fda = self.hasFullDiskAccess
             let roots = self.projectScanRoots
+            let userRoots = self.userProjectRoots
 
             // Stage 1: Run independent scans concurrently off main actor
             async let cachesTask = CacheCatalogEngine.scan(runningSignatures: runningSigs, hasFDA: fda)
@@ -116,7 +134,7 @@ final class AppCoordinator: ObservableObject {
             async let dockerTask = Task.detached(priority: .userInitiated) {
                 DevAndOrphanEngine.scanDockerStatus()
             }.value
-            async let artifactsTask = DevAndOrphanEngine.scanProjectArtifacts(roots: roots, hasFDA: fda)
+            async let artifactsTask = DevAndOrphanEngine.scanProjectArtifacts(roots: roots, userRoots: userRoots, hasFDA: fda)
             async let advisoriesTask = DevAndOrphanEngine.scanSystemAdvisories()
             async let largeFilesTask = DevAndOrphanEngine.scanLargeFiles(minBytes: 100_000_000, hasFDA: fda)
 
@@ -165,10 +183,7 @@ final class AppCoordinator: ObservableObject {
                 )
             )
 
-            // Also kick off initial Disk Map scan on Home if not yet loaded
-            if self.diskMapRoot == nil {
-                self.scanDiskMap(path: NSHomeDirectory(), presetID: "home")
-            }
+            self.refreshTrash()
         }
     }
 
@@ -177,7 +192,73 @@ final class AppCoordinator: ObservableObject {
         volumeStats = DiskScanner.readVolumeStats()
     }
 
+    // MARK: - Trash
+
+    func refreshTrash() {
+        guard hasFullDiskAccess else {
+            trashBytes = nil
+            return
+        }
+        Task {
+            trashBytes = await Task.detached(priority: .utility) {
+                let trash = "\(NSHomeDirectory())/.Trash"
+                return ((try? FileManager.default.contentsOfDirectory(atPath: trash)) ?? [])
+                    .filter { $0 != ".DS_Store" }
+                    .reduce(Int64(0)) { $0 + DiskScanner.measureFresh("\(trash)/\($1)") }
+            }.value
+        }
+    }
+
+    /// Asks first, then deletes everything in the user's Trash. Without Full Disk Access macOS hides
+    /// the Trash from apps, so Finder opens it instead.
+    func emptyTrash() {
+        guard !isEmptyingTrash else { return }
+        let trash = "\(NSHomeDirectory())/.Trash"
+        guard hasFullDiskAccess else {
+            NSWorkspace.shared.open(URL(fileURLWithPath: trash))
+            return
+        }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = L("Çöp Kutusu kalıcı olarak boşaltılsın mı?", "Permanently empty the Trash?")
+        alert.informativeText = L(
+            "Arın'ın taşımadıkları dahil Çöp Kutusu'ndaki her şey silinir (\(ByteFormat.string(trashBytes ?? 0))). Bu işlem geri alınamaz.",
+            "Everything in the Trash is deleted, including items Arın did not put there (\(ByteFormat.string(trashBytes ?? 0))). This cannot be undone."
+        )
+        alert.addButton(withTitle: L("Çöpü Boşalt", "Empty Trash")).hasDestructiveAction = true
+        alert.addButton(withTitle: L("Vazgeç", "Cancel")).keyEquivalent = "\u{1b}"
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        isEmptyingTrash = true
+        let before = trashBytes ?? 0
+        Task {
+            let failures = await Task.detached(priority: .userInitiated) {
+                let fm = FileManager.default
+                return ((try? fm.contentsOfDirectory(atPath: trash)) ?? []).filter { name in
+                    (try? fm.removeItem(atPath: "\(trash)/\(name)")) == nil
+                }.count
+            }.value
+            isEmptyingTrash = false
+            refreshVolumeAndPermissions()
+            refreshTrash()
+            if failures == 0 {
+                lastCleanupSummary = L("Çöp Kutusu boşaltıldı · \(ByteFormat.string(before))", "Trash emptied · \(ByteFormat.string(before))")
+                appendLog(.success, title: L("Çöp Kutusu", "Trash"), detail: L("Boşaltıldı", "Emptied"), bytes: before)
+            } else {
+                lastCleanupSummary = L("\(failures) öğe Çöp Kutusu'ndan silinemedi", "\(failures) items could not be deleted from the Trash")
+                appendLog(.error, title: L("Çöp Kutusu", "Trash"), detail: lastCleanupSummary ?? "")
+            }
+        }
+    }
+
     // MARK: - Interactive Disk Map Scanning
+
+    /// The map is only scanned once its tab is opened.
+    func loadDiskMapIfNeeded() {
+        if diskMapRoot == nil && !isScanningDiskMap {
+            scanDiskMap(path: NSHomeDirectory(), presetID: "home")
+        }
+    }
 
     func scanDiskMap(path: String, presetID: String? = nil) {
         activeDiskMapTask?.cancel()
@@ -189,13 +270,15 @@ final class AppCoordinator: ObservableObject {
             diskMapCustomPath = path
         }
 
-        let fda = hasFullDiskAccess
+        // A folder picked in the open panel may be read even without Full Disk Access.
+        let fda = hasFullDiskAccess || (presetID == nil && DiskScanner.isTCCBlockedPath(path))
+        diskMapHasAccess = fda
         isScanningDiskMap = true
 
         activeDiskMapTask = Task { [weak self] in
             guard let self else { return }
             let tree = await Task.detached(priority: .userInitiated) {
-                await DiskScanner.scanDirectoryTree(at: path, maxDepth: 2, hasFDA: fda, overallTimeout: 7.0)
+                await DiskScanner.scanDirectoryTree(at: path, maxDepth: 2, hasFDA: fda, overallTimeout: 20.0)
             }.value
             if Task.isCancelled { return }
             self.diskMapRoot = tree
@@ -210,7 +293,7 @@ final class AppCoordinator: ObservableObject {
             diskMapNavigationStack.append(node)
         } else {
             // Dynamically scan deeper leaf directory on click
-            let fda = hasFullDiskAccess
+            let fda = hasFullDiskAccess || diskMapHasAccess
             isScanningDiskMap = true
             activeDiskMapTask?.cancel()
             activeDiskMapTask = Task { [weak self] in
@@ -263,14 +346,29 @@ final class AppCoordinator: ObservableObject {
 
     func rescanProjectArtifacts() {
         let roots = projectScanRoots
+        let userRoots = userProjectRoots
         let fda = hasFullDiskAccess
         Task {
-            let scanned = await DevAndOrphanEngine.scanProjectArtifacts(roots: roots, hasFDA: fda)
+            let scanned = await DevAndOrphanEngine.scanProjectArtifacts(roots: roots, userRoots: userRoots, hasFDA: fda)
             self.projectArtifacts = scanned
         }
     }
 
     // MARK: - Staging Basket
+
+    /// File-system checks behind each row, remembered per scan so redrawing a list touches no files.
+    /// `CleanupExecutor` validates again right before it acts.
+    private var pathFacts: [String: (canStage: Bool, needsAdmin: Bool)] = [:]
+
+    private func facts(for path: String) -> (canStage: Bool, needsAdmin: Bool) {
+        if let known = pathFacts[path] { return known }
+        let fresh = (SafetyGuard.validatePathForDeletion(path).allowed, SafetyGuard.requiresAdminPrivileges(for: path))
+        pathFacts[path] = fresh
+        return fresh
+    }
+
+    func canStage(_ path: String) -> Bool { facts(for: path).canStage }
+    func needsAdmin(_ path: String) -> Bool { facts(for: path).needsAdmin }
 
     func isInBasket(_ id: String) -> Bool {
         basket.contains { $0.id == id }
@@ -306,7 +404,7 @@ final class AppCoordinator: ObservableObject {
     }
 
     func basketItem(from item: CleanableItem) -> BasketItem {
-        let needsAdmin = item.path.map { SafetyGuard.requiresAdminPrivileges(for: $0) } ?? false
+        let needsAdmin = item.path.map { self.needsAdmin($0) } ?? false
         return BasketItem(
             id: item.path ?? item.id,
             title: item.title,
@@ -332,9 +430,9 @@ final class AppCoordinator: ObservableObject {
             sourceLabelEN: "Apps",
             safety: component.safety,
             physicalBytes: component.physicalBytes,
-            guardProcessName: app.name,
+            guardProcessName: app.bundleID == "—" ? app.name : app.bundleID,
             cleanDirectoryContentsOnly: false,
-            requiresAdmin: SafetyGuard.requiresAdminPrivileges(for: component.path)
+            requiresAdmin: needsAdmin(component.path)
         )
     }
 
@@ -350,7 +448,24 @@ final class AppCoordinator: ObservableObject {
             physicalBytes: node.physicalBytes,
             guardProcessName: nil,
             cleanDirectoryContentsOnly: false,
-            requiresAdmin: SafetyGuard.requiresAdminPrivileges(for: node.path)
+            requiresAdmin: needsAdmin(node.path)
+        )
+    }
+
+    func basketItem(from tc: DevToolchainItem) -> BasketItem {
+        let isSimRuntime = tc.id == "tc.xcode.simrt"
+        return BasketItem(
+            id: isSimRuntime ? "simctl_delete_all_runtimes" : tc.path,
+            title: tc.name,
+            path: isSimRuntime ? nil : tc.path,
+            cliAction: isSimRuntime ? "simctl_delete_all_runtimes" : nil,
+            sourceLabelTR: "Geliştirici",
+            sourceLabelEN: "Developer",
+            safety: isSimRuntime ? .rebuildable : tc.safety,
+            physicalBytes: tc.physicalBytes,
+            guardProcessName: isSimRuntime ? "Simulator" : nil,
+            cleanDirectoryContentsOnly: false,
+            requiresAdmin: isSimRuntime ? false : needsAdmin(tc.path)
         )
     }
 
@@ -366,7 +481,7 @@ final class AppCoordinator: ObservableObject {
             physicalBytes: artifact.physicalBytes,
             guardProcessName: nil,
             cleanDirectoryContentsOnly: false,
-            requiresAdmin: SafetyGuard.requiresAdminPrivileges(for: artifact.path)
+            requiresAdmin: needsAdmin(artifact.path)
         )
     }
 
@@ -382,7 +497,7 @@ final class AppCoordinator: ObservableObject {
             physicalBytes: orphan.physicalBytes,
             guardProcessName: nil,
             cleanDirectoryContentsOnly: false,
-            requiresAdmin: orphan.requiresAdmin || SafetyGuard.requiresAdminPrivileges(for: orphan.path)
+            requiresAdmin: orphan.requiresAdmin || needsAdmin(orphan.path)
         )
     }
 
@@ -398,7 +513,7 @@ final class AppCoordinator: ObservableObject {
             physicalBytes: file.physicalBytes,
             guardProcessName: nil,
             cleanDirectoryContentsOnly: false,
-            requiresAdmin: SafetyGuard.requiresAdminPrivileges(for: file.path)
+            requiresAdmin: needsAdmin(file.path)
         )
     }
 
@@ -449,16 +564,22 @@ final class AppCoordinator: ObservableObject {
             actionLog = Array(actionLog.prefix(200))
         }
 
-        // Remove succeeded items from basket
-        let failedOrSkippedTitles = Set(result.logs.filter { $0.level == .error || $0.level == .warning }.map(\.title))
-        basket.removeAll { !failedOrSkippedTitles.contains($0.title) }
+        basket.removeAll { result.finishedIDs.contains($0.id) }
 
         isExecutingCleanup = false
         cleanupProgressText = ""
-        lastCleanupSummary = L(
-            "\(result.succeededCount) öğe temizlendi · \(ByteFormat.string(result.bytesReclaimed)) kazanıldı (\(result.skippedCount) atlandı, \(result.failedCount) hata)",
-            "\(result.succeededCount) items cleaned · \(ByteFormat.string(result.bytesReclaimed)) reclaimed (\(result.skippedCount) skipped, \(result.failedCount) failed)"
-        )
+        var parts: [String] = []
+        if result.bytesReclaimed > 0 || result.bytesTrashed == 0 {
+            parts.append(L("\(ByteFormat.string(result.bytesReclaimed)) yer açıldı", "\(ByteFormat.string(result.bytesReclaimed)) freed"))
+        }
+        if result.bytesTrashed > 0 {
+            parts.append(L("\(ByteFormat.string(result.bytesTrashed)) Çöp Kutusu'nda (yer açmak için boşaltın)", "\(ByteFormat.string(result.bytesTrashed)) in the Trash (empty it to free space)"))
+        }
+        if result.skippedCount > 0 { parts.append(L("\(result.skippedCount) atlandı", "\(result.skippedCount) skipped")) }
+        if result.failedCount > 0 { parts.append(L("\(result.failedCount) hata", "\(result.failedCount) failed")) }
+        lastCleanupSummary = parts.joined(separator: " · ")
+        diskMapRoot = nil
+        diskMapNavigationStack = []
 
         // Refresh disk stats & re-scan so UI stays live
         volumeStats = DiskScanner.readVolumeStats()

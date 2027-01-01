@@ -1,12 +1,7 @@
 import SwiftUI
 
 enum ArinTab: String, CaseIterable, Identifiable {
-    case overview
-    case safeCache
-    case apps
-    case diskMap
-    case devProjects
-    case orphans
+    case overview, clean, apps, diskMap
 
     var id: String { rawValue }
 
@@ -14,33 +9,18 @@ enum ArinTab: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .overview: return L("Özet", "Overview")
-        case .safeCache: return L("Güvenli Cache", "Safe Cache")
+        case .clean: return L("Temizle", "Clean")
         case .apps: return L("Uygulamalar", "Apps")
-        case .diskMap: return L("Disk Haritası", "Disk Map")
-        case .devProjects: return L("Geliştirici", "Developer")
-        case .orphans: return L("Artıklar", "Orphans")
+        case .diskMap: return L("Harita", "Map")
         }
     }
 
     var icon: String {
         switch self {
         case .overview: return "gauge.with.dots.needle.33percent"
-        case .safeCache: return "sparkles"
+        case .clean: return "sparkles"
         case .apps: return "square.grid.2x2.fill"
         case .diskMap: return "chart.pie.fill"
-        case .devProjects: return "hammer.fill"
-        case .orphans: return "tray.and.arrow.up.fill"
-        }
-    }
-
-    var auraColors: [Color] {
-        switch self {
-        case .overview: return [ArinTheme.turkuaz, ArinTheme.emerald]
-        case .safeCache: return [ArinTheme.emerald, ArinTheme.turkuaz]
-        case .apps: return [ArinTheme.gold, ArinTheme.violet]
-        case .diskMap: return [ArinTheme.violet, ArinTheme.turkuaz]
-        case .devProjects: return [Color(red: 0.28, green: 0.66, blue: 1.0), ArinTheme.turkuaz]
-        case .orphans: return [ArinTheme.coral, ArinTheme.gold]
         }
     }
 }
@@ -51,7 +31,7 @@ struct MainView: View {
 
     @State private var selectedTab: ArinTab
     private let initialDiskMapStyle: DiskMapView.MapVisualStyle
-    private let initialOrphanSection: Int
+    @State private var cleanSection: CleanSection
     @State private var showFDAPopover = false
     @State private var showConsolePopover = false
     @State private var showBasketSheet = false
@@ -60,32 +40,17 @@ struct MainView: View {
     init(
         initialTab: ArinTab = .overview,
         initialDiskMapStyle: DiskMapView.MapVisualStyle = .treemap,
-        initialOrphanSection: Int = 0
+        initialSection: CleanSection = .cache
     ) {
         _selectedTab = State(initialValue: initialTab)
         self.initialDiskMapStyle = initialDiskMapStyle
-        self.initialOrphanSection = initialOrphanSection
+        _cleanSection = State(initialValue: initialSection)
     }
 
     var body: some View {
         ZStack(alignment: .top) {
             ArinTheme.canvas
                 .ignoresSafeArea()
-
-            // Zero-blur native radial aura (Yaldır signature)
-            RadialGradient(
-                gradient: Gradient(colors: [
-                    selectedTab.auraColors[0].opacity(0.22),
-                    selectedTab.auraColors[1].opacity(0.08),
-                    Color.clear
-                ]),
-                center: UnitPoint(x: 0.5, y: 0.0),
-                startRadius: 10,
-                endRadius: 460
-            )
-            .frame(height: 260)
-            .animation(.easeInOut(duration: 0.35), value: selectedTab)
-            .ignoresSafeArea()
 
             VStack(spacing: 0) {
                 headerBar
@@ -98,22 +63,18 @@ struct MainView: View {
                     .padding(.bottom, 12)
 
                 Divider()
-                    .overlay(Color.white.opacity(0.07))
+                    .overlay(ArinTheme.ink.opacity(0.07))
 
                 Group {
                     switch selectedTab {
                     case .overview:
-                        OverviewView(selectedTab: $selectedTab, showBasketSheet: $showBasketSheet)
-                    case .safeCache:
-                        SafeCacheView(showBasketSheet: $showBasketSheet)
+                        OverviewView(selectedTab: $selectedTab, cleanSection: $cleanSection, showBasketSheet: $showBasketSheet)
+                    case .clean:
+                        CleanView(section: $cleanSection)
                     case .apps:
                         AppsView()
                     case .diskMap:
                         DiskMapView(initialVisualStyle: initialDiskMapStyle)
-                    case .devProjects:
-                        DevProjectsView()
-                    case .orphans:
-                        OrphansView(initialSection: initialOrphanSection)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -126,13 +87,11 @@ struct MainView: View {
                 .environmentObject(coordinator)
                 .environmentObject(lang)
                 .frame(minWidth: 640, minHeight: 500)
-                .preferredColorScheme(.dark)
         }
         .sheet(isPresented: $showAboutSheet) {
             AboutView(showCloseButton: true)
                 .environmentObject(lang)
                 .frame(width: 420, height: 420)
-                .preferredColorScheme(.dark)
         }
     }
 
@@ -146,11 +105,11 @@ struct MainView: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Arın")
                         .font(.system(size: 18, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(ArinTheme.ink)
                     HStack(spacing: 6) {
                         Text(coordinator.volumeStats.volumeName)
                             .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.55))
+                            .foregroundStyle(ArinTheme.ink.opacity(0.55))
                         if coordinator.volumeStats.totalBytes > 0 {
                             Text("· \(ByteFormat.string(coordinator.volumeStats.rawAvailableBytes)) \(L("boş", "free")) / \(ByteFormat.string(coordinator.volumeStats.totalBytes))")
                                 .font(.system(size: 11, weight: .semibold, design: .monospaced))
@@ -174,10 +133,10 @@ struct MainView: View {
                     } label: {
                         Text(item.rawValue)
                             .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                            .foregroundStyle(active ? .black : .white.opacity(0.6))
+                            .foregroundStyle(active ? ArinTheme.canvas : ArinTheme.ink.opacity(0.6))
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4.5)
-                            .background(Capsule().fill(active ? Color.white : Color.clear))
+                            .background(Capsule().fill(active ? ArinTheme.ink : Color.clear))
                     }
                     .buttonStyle(.plain)
                 }
@@ -185,8 +144,8 @@ struct MainView: View {
             .padding(2.5)
             .background(
                 Capsule()
-                    .fill(Color.white.opacity(0.07))
-                    .overlay(Capsule().stroke(Color.white.opacity(0.1), lineWidth: 1))
+                    .fill(ArinTheme.ink.opacity(0.07))
+                    .overlay(Capsule().stroke(ArinTheme.ink.opacity(0.1), lineWidth: 1))
             )
 
             // Full Disk Access status pill
@@ -198,20 +157,19 @@ struct MainView: View {
                     Circle()
                         .fill(coordinator.hasFullDiskAccess ? ArinTheme.emerald : Color.orange)
                         .frame(width: 7.5, height: 7.5)
-                        .shadow(color: (coordinator.hasFullDiskAccess ? ArinTheme.emerald : Color.orange).opacity(0.8), radius: 4)
                     Text(coordinator.hasFullDiskAccess ? L("Tam Disk Erişimi", "Full Disk Access") : L("Kısıtlı Erişim (TCC)", "Limited Access (TCC)"))
                         .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.9))
+                        .foregroundStyle(ArinTheme.ink.opacity(0.9))
                     Image(systemName: "chevron.down")
                         .font(.system(size: 8.5, weight: .bold))
-                        .foregroundStyle(.white.opacity(0.45))
+                        .foregroundStyle(ArinTheme.ink.opacity(0.45))
                 }
                 .padding(.horizontal, 11)
                 .padding(.vertical, 7)
                 .background(
                     Capsule()
-                        .fill(Color.white.opacity(0.07))
-                        .overlay(Capsule().stroke(Color.white.opacity(0.1), lineWidth: 1))
+                        .fill(ArinTheme.ink.opacity(0.07))
+                        .overlay(Capsule().stroke(ArinTheme.ink.opacity(0.1), lineWidth: 1))
                 )
             }
             .buttonStyle(.plain)
@@ -227,7 +185,7 @@ struct MainView: View {
                     if coordinator.isScanning {
                         ProgressView()
                             .controlSize(.mini)
-                            .tint(.black)
+                            .tint(ArinTheme.canvas)
                     } else {
                         Image(systemName: "arrow.clockwise")
                             .font(.system(size: 12, weight: .bold))
@@ -235,11 +193,10 @@ struct MainView: View {
                     Text(coordinator.isScanning ? L("Taranıyor", "Scanning") : L("Tara", "Scan"))
                         .font(.system(size: 12.5, weight: .semibold))
                 }
-                .foregroundStyle(.black)
+                .foregroundStyle(ArinTheme.canvas)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
-                .background(Capsule().fill(Color.white))
-                .shadow(color: Color.white.opacity(0.24), radius: 10)
+                .background(Capsule().fill(ArinTheme.ink))
             }
             .buttonStyle(.plain)
             .disabled(coordinator.isScanning)
@@ -268,24 +225,24 @@ struct MainView: View {
                         if let badge = badgeText {
                             Text(badge)
                                 .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                                .foregroundStyle(isSelected ? .black : .white.opacity(0.75))
+                                .foregroundStyle(isSelected ? ArinTheme.onAccent : ArinTheme.ink.opacity(0.75))
                                 .padding(.horizontal, 5)
                                 .padding(.vertical, 1.5)
                                 .background(
-                                    Capsule().fill(isSelected ? ArinTheme.turkuaz : Color.white.opacity(0.11))
+                                    Capsule().fill(isSelected ? ArinTheme.turkuaz : ArinTheme.ink.opacity(0.11))
                                 )
                         }
                     }
-                    .foregroundStyle(isSelected ? .white : .white.opacity(0.58))
+                    .foregroundStyle(isSelected ? ArinTheme.ink : ArinTheme.ink.opacity(0.58))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
                     .padding(.horizontal, 4)
                     .background(
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(isSelected ? Color.white.opacity(0.13) : Color.clear)
+                            .fill(isSelected ? ArinTheme.ink.opacity(0.13) : Color.clear)
                             .overlay(
                                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .stroke(isSelected ? Color.white.opacity(0.18) : Color.clear, lineWidth: 1)
+                                    .stroke(isSelected ? ArinTheme.ink.opacity(0.18) : Color.clear, lineWidth: 1)
                             )
                     )
                 }
@@ -295,22 +252,21 @@ struct MainView: View {
         .padding(4)
         .background(
             RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .fill(Color.white.opacity(0.045))
+                .fill(ArinTheme.ink.opacity(0.045))
                 .overlay(
                     RoundedRectangle(cornerRadius: 13, style: .continuous)
-                        .stroke(Color.white.opacity(0.07), lineWidth: 1)
+                        .stroke(ArinTheme.ink.opacity(0.07), lineWidth: 1)
                 )
         )
     }
 
     private func tabBadge(for tab: ArinTab) -> String? {
         switch tab {
-        case .safeCache:
-            return coordinator.pureSafeCacheBytes > 0 ? ByteFormat.compact(coordinator.pureSafeCacheBytes) : nil
+        case .clean:
+            let total = coordinator.allCacheReclaimableBytes + coordinator.totalOrphanBytes + coordinator.totalProjectArtifactBytes
+            return total > 0 ? ByteFormat.compact(total) : nil
         case .apps:
             return coordinator.apps.isEmpty ? nil : "\(coordinator.apps.count)"
-        case .orphans:
-            return coordinator.totalOrphanBytes > 0 ? ByteFormat.compact(coordinator.totalOrphanBytes) : nil
         default:
             return nil
         }
@@ -336,11 +292,11 @@ struct MainView: View {
             } else if coordinator.lastScanDuration > 0 {
                 Text(String(format: L("Son tarama: %.1fs · %d uygulama · %d saf cache", "Last scan: %.1fs · %d apps · %d caches"), coordinator.lastScanDuration, coordinator.apps.count, coordinator.cacheItems.count))
                     .font(.system(size: 10.5, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.45))
+                    .foregroundStyle(ArinTheme.ink.opacity(0.45))
             } else {
                 Text(L("Arın · Sıfır Zarar Disk Analiz & Temizlik Stüdyosu", "Arın · Zero-Damage Disk Analysis & Cleanup Studio"))
                     .font(.system(size: 10.5, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.38))
+                    .foregroundStyle(ArinTheme.ink.opacity(0.38))
             }
 
             Spacer()
@@ -359,12 +315,12 @@ struct MainView: View {
                             .font(.system(size: 10.5, weight: .bold, design: .monospaced))
                     }
                 }
-                .foregroundStyle(coordinator.basket.isEmpty ? .white.opacity(0.6) : .black)
+                .foregroundStyle(coordinator.basket.isEmpty ? ArinTheme.ink.opacity(0.6) : ArinTheme.onAccent)
                 .padding(.horizontal, 11)
                 .padding(.vertical, 4.5)
                 .background(
                     Capsule()
-                        .fill(coordinator.basket.isEmpty ? Color.white.opacity(0.08) : ArinTheme.emerald)
+                        .fill(coordinator.basket.isEmpty ? ArinTheme.ink.opacity(0.08) : ArinTheme.emerald)
                 )
             }
             .buttonStyle(.plain)
@@ -379,10 +335,10 @@ struct MainView: View {
                     Text(L("Hakkında", "About"))
                         .font(.system(size: 10.5, weight: .medium))
                 }
-                .foregroundStyle(.white.opacity(0.55))
+                .foregroundStyle(ArinTheme.ink.opacity(0.55))
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3.5)
-                .background(Capsule().fill(Color.white.opacity(0.06)))
+                .background(Capsule().fill(ArinTheme.ink.opacity(0.06)))
             }
             .buttonStyle(.plain)
 
@@ -396,10 +352,10 @@ struct MainView: View {
                     Text("\(L("Günlük", "Console")) (\(coordinator.actionLog.count))")
                         .font(.system(size: 10.5, design: .monospaced))
                 }
-                .foregroundStyle(.white.opacity(0.55))
+                .foregroundStyle(ArinTheme.ink.opacity(0.55))
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3.5)
-                .background(Capsule().fill(Color.white.opacity(0.06)))
+                .background(Capsule().fill(ArinTheme.ink.opacity(0.06)))
             }
             .buttonStyle(.plain)
             .popover(isPresented: $showConsolePopover, arrowEdge: .top) {
@@ -408,7 +364,7 @@ struct MainView: View {
         }
         .padding(.horizontal, 22)
         .padding(.vertical, 8)
-        .background(Color.black.opacity(0.28))
+        .background(ArinTheme.sunken)
     }
 
     // MARK: - Popovers
@@ -424,7 +380,7 @@ struct MainView: View {
 
             Text(coordinator.hasFullDiskAccess
                 ? L("Arın, WhatsApp/Safari gibi korumalı Container'lar dahil tüm dizin boyutlarını takılmadan ölçebilir.", "Arın can measure all directories including protected app Containers without prompts.")
-                : L("Kısıtlı modda Arın korumalı Container'ları (ör. WhatsApp, Mail, Safari) sistem diyaloğu çıkartmadan güvenle atlar. Tam ölçüm için Sistem Ayarları'ndan Arın'a Tam Disk Erişimi verip yeniden tarayın.", "In limited mode Arın safely skips TCC-protected Containers (WhatsApp, Mail, Safari) so macOS won't spam dialogs. Grant Full Disk Access in System Settings and rescan for full container sizes.")
+                : L("Bir kez Tam Disk Erişimi verin; Arın başka izin istemez ve macOS bunu hatırlar. İzin, Arın yeniden başlayınca geçerli olur. İzin yokken korumalı klasörler sorulmadan atlanır.", "Grant Full Disk Access once: Arın asks for nothing else and macOS remembers it. It takes effect after Arın relaunches. Without it, protected folders are skipped without asking.")
             )
             .font(.system(size: 11.5))
             .foregroundStyle(.secondary)
@@ -439,11 +395,8 @@ struct MainView: View {
 
                 Spacer()
 
-                Button(L("Yeniden Kontrol Et", "Recheck")) {
-                    coordinator.refreshVolumeAndPermissions()
-                    if coordinator.hasFullDiskAccess {
-                        coordinator.startFullScan()
-                    }
+                Button(L("Arın'ı Yeniden Başlat", "Relaunch Arın")) {
+                    SafetyGuard.relaunch()
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
@@ -497,13 +450,13 @@ struct MainView: View {
                                     }
                                     Text(entry.detail)
                                         .font(.system(size: 9.5, design: .monospaced))
-                                        .foregroundStyle(.white.opacity(0.65))
+                                        .foregroundStyle(ArinTheme.ink.opacity(0.65))
                                         .lineLimit(2)
                                 }
                             }
                             .padding(.vertical, 4)
                             .padding(.horizontal, 7)
-                            .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.05)))
+                            .background(RoundedRectangle(cornerRadius: 6).fill(ArinTheme.ink.opacity(0.05)))
                         }
                     }
                 }

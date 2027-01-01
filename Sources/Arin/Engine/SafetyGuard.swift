@@ -72,6 +72,19 @@ enum SafetyGuard {
 
     static func validatePathForDeletion(_ rawPath: String) -> (allowed: Bool, reason: String?) {
         let path = (rawPath as NSString).standardizingPath
+        let direct = checkRules(path)
+        guard direct.allowed else { return direct }
+        // A symlinked parent must not smuggle a protected location past the rules.
+        let parent = (path as NSString).deletingLastPathComponent
+        if let real = realpath(parent, nil) {
+            defer { free(real) }
+            let resolved = (String(cString: real) as NSString).appendingPathComponent((path as NSString).lastPathComponent)
+            if resolved != path { return checkRules(resolved) }
+        }
+        return direct
+    }
+
+    private static func checkRules(_ path: String) -> (allowed: Bool, reason: String?) {
         if path.isEmpty || path == "/" {
             return (false, "Kök dizin korunuyor / Root path protected")
         }
@@ -87,6 +100,12 @@ enum SafetyGuard {
         if let last = comps.last, forbiddenComponentNames.contains(last) {
             return (false, "Korumalı öğe adı: \(last)")
         }
+        if comps.contains(".git") || comps.contains("Keychains") {
+            return (false, "Git veya anahtar zinciri verisi korunuyor")
+        }
+        if FileManager.default.fileExists(atPath: (path as NSString).appendingPathComponent(".git")) {
+            return (false, "Git deposunun kökü korunuyor")
+        }
         // Check if directory directly contains a dont_delete marker
         let marker = (path as NSString).appendingPathComponent("dont_delete")
         if FileManager.default.fileExists(atPath: marker) {
@@ -95,24 +114,29 @@ enum SafetyGuard {
         return (true, nil)
     }
 
-    /// Non-blocking Full Disk Access probe (never touches ~/Library/Containers directly to avoid TCC dialog hangs).
+    /// Full Disk Access probe. Opening the TCC database is refused silently without the grant,
+    /// so this never raises a permission dialog.
     static func hasFullDiskAccess() -> Bool {
-        let probes = [
-            "/Library/Application Support/com.apple.TCC/TCC.db",
-            "\(homeDir)/Library/Safari/Bookmarks.plist",
-            "\(homeDir)/Library/Mail"
-        ]
-        let fm = FileManager.default
-        for p in probes {
-            if fm.isReadableFile(atPath: p) {
+        for path in ["/Library/Application Support/com.apple.TCC/TCC.db",
+                     "\(homeDir)/Library/Application Support/com.apple.TCC/TCC.db"] {
+            let fd = open(path, O_RDONLY | O_CLOEXEC)
+            if fd >= 0 {
+                close(fd)
                 return true
             }
         }
-        // Also try listing ~/.Trash non-blockingly
-        if let _ = try? fm.contentsOfDirectory(atPath: "\(homeDir)/.Trash") {
-            return true
-        }
         return false
+    }
+
+    /// macOS applies a new Full Disk Access grant only to a freshly started process.
+    @MainActor
+    static func relaunch() {
+        let config = NSWorkspace.OpenConfiguration()
+        config.createsNewApplicationInstance = true
+        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: config) { _, error in
+            guard error == nil else { return }
+            DispatchQueue.main.async { NSApp.terminate(nil) }
+        }
     }
 
     static func openFullDiskAccessSettings() {
@@ -158,26 +182,35 @@ enum SafetyGuard {
         return sigs
     }
 
+    /// Matches an app name or bundle identifier. A cache folder named after a helper
+    /// (`com.vendor.app.ShipIt`) also matches its running parent app.
     static func isProcessRunning(name: String?, signatures: Set<String>) -> Bool {
         guard let name = name?.lowercased(), !name.isEmpty else { return false }
-        for sig in signatures {
-            if sig == name || sig.contains(name) || name.contains(sig) {
-                return true
-            }
+        if signatures.contains(name) { return true }
+        return signatures.contains { sig in
+            sig.hasPrefix(name + " ")
+                || (name.contains(".") && sig.hasPrefix(name + "."))
+                || (sig.split(separator: ".").count >= 3 && name.hasPrefix(sig + "."))
         }
-        return false
     }
 
-    /// Returns true if `targetPath` is inside a Git repo AND has tracked files in Git.
+    /// True if Git tracks anything under `targetPath`. When Git cannot answer, the path is treated as tracked.
     static func isGitTracked(_ targetPath: String) -> Bool {
         let parentDir = (targetPath as NSString).deletingLastPathComponent
-        guard FileManager.default.fileExists(atPath: parentDir) else { return false }
-        let checkRepo = runQuickProcess("/usr/bin/git", ["-C", parentDir, "rev-parse", "--is-inside-work-tree"])
-        guard checkRepo.exitCode == 0, checkRepo.stdout.trimmingCharacters(in: .whitespacesAndNewlines) == "true" else {
-            return false
+        var dir = parentDir
+        while !FileManager.default.fileExists(atPath: (dir as NSString).appendingPathComponent(".git")) {
+            if dir == "/" || dir.isEmpty { return false }
+            dir = (dir as NSString).deletingLastPathComponent
         }
-        let lsFiles = runQuickProcess("/usr/bin/git", ["-C", parentDir, "ls-files", "--", targetPath])
-        return !lsFiles.stdout.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let result = runQuickProcess("/usr/bin/git", ["-C", parentDir, "ls-files", "--", targetPath], timeout: 15)
+        return result.exitCode != 0 || !result.stdout.isEmpty
+    }
+
+    private final class OutputBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var data = Data()
+        func set(_ value: Data) { lock.lock(); data = value; lock.unlock() }
+        var text: String { lock.lock(); defer { lock.unlock() }; return String(decoding: data, as: UTF8.self) }
     }
 
     static func runQuickProcess(_ executable: String, _ arguments: [String], timeout: TimeInterval = 5.0) -> (exitCode: Int32, stdout: String, stderr: String) {
@@ -194,8 +227,11 @@ enum SafetyGuard {
 
         let outPipe = Pipe()
         let errPipe = Pipe()
+        proc.standardInput = FileHandle.nullDevice
         proc.standardOutput = outPipe
         proc.standardError = errPipe
+        let exited = DispatchSemaphore(value: 0)
+        proc.terminationHandler = { _ in exited.signal() }
 
         do {
             try proc.run()
@@ -203,22 +239,24 @@ enum SafetyGuard {
             return (-1, "", error.localizedDescription)
         }
 
-        let deadline = Date().addingTimeInterval(timeout)
-        while proc.isRunning && Date() < deadline {
-            Thread.sleep(forTimeInterval: 0.02)
+        // Drain both pipes while the process runs: a full pipe (64 KB) would block it forever.
+        let out = OutputBox()
+        let err = OutputBox()
+        let readers = DispatchGroup()
+        for (pipe, box) in [(outPipe, out), (errPipe, err)] {
+            let handle = pipe.fileHandleForReading
+            DispatchQueue.global(qos: .userInitiated).async(group: readers) {
+                box.set(handle.readDataToEndOfFile())
+            }
         }
-        if proc.isRunning {
+
+        if exited.wait(timeout: .now() + timeout) == .timedOut {
             proc.terminate()
             return (-2, "", "Timeout")
         }
-
-        let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
-        let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
-        return (
-            proc.terminationStatus,
-            String(data: outData, encoding: .utf8) ?? "",
-            String(data: errData, encoding: .utf8) ?? ""
-        )
+        // A background grandchild may keep the pipe open, so do not wait for it indefinitely.
+        if readers.wait(timeout: .now() + 5) == .timedOut { return (-2, "", "Timeout") }
+        return (proc.terminationStatus, out.text, err.text)
     }
 
     static func which(_ tool: String) -> String? {
@@ -228,6 +266,8 @@ enum SafetyGuard {
             "/usr/local/go/bin/\(tool)",
             "\(homeDir)/.local/bin/\(tool)",
             "\(homeDir)/.bun/bin/\(tool)",
+            "\(homeDir)/.cargo/bin/\(tool)",
+            "\(homeDir)/go/bin/\(tool)",
             "/usr/bin/\(tool)"
         ]
         for c in candidates {
@@ -243,11 +283,8 @@ enum SafetyGuard {
     static func requiresAdminPrivileges(for rawPath: String) -> Bool {
         let path = (rawPath as NSString).standardizingPath
         var st = stat()
-        if lstat(path, &st) == 0 {
-            if st.st_uid == 0 {
-                return true
-            }
-        }
+        guard lstat(path, &st) == 0 else { return false }
+        if st.st_uid == 0 { return true }
         let parent = (path as NSString).deletingLastPathComponent
         var pst = stat()
         if lstat(parent, &pst) == 0 && pst.st_uid == 0 && !FileManager.default.isWritableFile(atPath: parent) {

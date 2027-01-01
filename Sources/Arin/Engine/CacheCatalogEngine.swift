@@ -52,80 +52,6 @@ enum CacheCatalogEngine {
                 path: "\(h)/Library/Application Support/Antigravity IDE/GPUCache",
                 category: .ide, safety: .safeCache, guardProcess: "Antigravity IDE", contentsOnly: false
             ),
-            CacheRule(
-                id: "ide.vscode.cacheddata",
-                title: "VS Code · CachedData & Cache",
-                subtitleTR: "VS Code saf derleme önbelleği",
-                subtitleEN: "VS Code pure compiled cache",
-                path: "\(h)/Library/Application Support/Code/CachedData",
-                category: .ide, safety: .safeCache, guardProcess: "Code", contentsOnly: false
-            ),
-            CacheRule(
-                id: "ide.vscode.cache",
-                title: "VS Code · Cache",
-                subtitleTR: "VS Code HTTP/kaynak önbelleği",
-                subtitleEN: "VS Code HTTP/asset cache",
-                path: "\(h)/Library/Application Support/Code/Cache",
-                category: .ide, safety: .safeCache, guardProcess: "Code", contentsOnly: false
-            ),
-            CacheRule(
-                id: "ide.cursor.cache",
-                title: "Cursor · Cache & Logs",
-                subtitleTR: "Cursor önbellek ve günlükleri",
-                subtitleEN: "Cursor cache and logs",
-                path: "\(h)/Library/Application Support/Cursor/Cache",
-                category: .ide, safety: .safeCache, guardProcess: "Cursor", contentsOnly: false
-            ),
-
-            // Browsers (Cookies, Bookmarks, Passwords, History, Extensions strictly untouched)
-            CacheRule(
-                id: "browser.brave.caches",
-                title: "Brave Browser · Sistem Önbelleği",
-                subtitleTR: "Sayfa ve medya cache'i (çerez, şifre, yer imi korunur)",
-                subtitleEN: "Page & media cache (cookies, passwords, bookmarks preserved)",
-                path: "\(h)/Library/Caches/BraveSoftware",
-                category: .browser, safety: .safeCache, guardProcess: "Brave Browser", contentsOnly: false
-            ),
-            CacheRule(
-                id: "browser.brave.crx",
-                title: "Brave · Bileşen CRX Önbelleği",
-                subtitleTR: "İndirilmiş bileşen arşiv önbelleği (component_crx_cache)",
-                subtitleEN: "Downloaded component package cache (component_crx_cache)",
-                path: "\(h)/Library/Application Support/BraveSoftware/Brave-Browser/component_crx_cache",
-                category: .browser, safety: .safeCache, guardProcess: "Brave Browser", contentsOnly: false
-            ),
-            CacheRule(
-                id: "browser.brave.sw",
-                title: "Brave · Service Worker Cache",
-                subtitleTR: "Web sitelerinin çevrimdışı SW önbellek dosyaları",
-                subtitleEN: "Website Service Worker offline CacheStorage files",
-                path: "\(h)/Library/Application Support/BraveSoftware/Brave-Browser/Default/Service Worker/CacheStorage",
-                category: .browser, safety: .safeCache, guardProcess: "Brave Browser", contentsOnly: false
-            ),
-            CacheRule(
-                id: "browser.brave.dawn",
-                title: "Brave · GPU / Dawn Cache",
-                subtitleTR: "WebGPU/Graphite shader önbelleği",
-                subtitleEN: "WebGPU/Graphite shader cache",
-                path: "\(h)/Library/Application Support/BraveSoftware/Brave-Browser/GraphiteDawnCache",
-                category: .browser, safety: .safeCache, guardProcess: "Brave Browser", contentsOnly: false
-            ),
-            CacheRule(
-                id: "browser.chrome.caches",
-                title: "Google Chrome · Sistem Önbelleği",
-                subtitleTR: "Sayfa ve medya cache'i (profil verisi korunur)",
-                subtitleEN: "Page & media cache (profile data preserved)",
-                path: "\(h)/Library/Caches/Google",
-                category: .browser, safety: .safeCache, guardProcess: "Google Chrome", contentsOnly: false
-            ),
-            CacheRule(
-                id: "browser.chrome.crx",
-                title: "Chrome · Bileşen CRX Önbelleği",
-                subtitleTR: "Bileşen indirme arşivi (component_crx_cache)",
-                subtitleEN: "Component download cache (component_crx_cache)",
-                path: "\(h)/Library/Application Support/Google/Chrome/component_crx_cache",
-                category: .browser, safety: .safeCache, guardProcess: "Google Chrome", contentsOnly: false
-            ),
 
             // Xcode & Swift
             CacheRule(
@@ -310,6 +236,8 @@ enum CacheCatalogEngine {
             )
         ]
 
+        rules += editorRules(home: h) + browserRules(home: h) + packageManagerRules(home: h)
+
         // Discover additional safe non-Apple caches inside ~/Library/Caches >= 5 MB
         let coveredPaths = Set(rules.map(\.path))
         let fm = FileManager.default
@@ -321,17 +249,20 @@ enum CacheCatalogEngine {
             ]
             for name in entries where !name.hasPrefix(".") {
                 let full = "\(userCachesDir)/\(name)"
-                if coveredPaths.contains(full) { continue }
+                // Folders covered by a more specific rule below them are not offered whole.
+                if coveredPaths.contains(where: { $0 == full || $0.hasPrefix(full + "/") }) { continue }
                 if skipApplePrefixes.contains(where: { name.hasPrefix($0) }) { continue }
+                // JetBrains IDEs keep Local History here, so it is not a disposable cache.
+                let holdsHistory = name == "JetBrains"
                 rules.append(CacheRule(
                     id: "extra.cache.\(name)",
                     title: name,
-                    subtitleTR: "~/Library/Caches altında tespit edilen ek önbellek",
-                    subtitleEN: "Additional cache detected under ~/Library/Caches",
+                    subtitleTR: holdsHistory ? "IDE indeksleri ve Yerel Geçmiş (Local History) içerir" : "~/Library/Caches altında tespit edilen ek önbellek",
+                    subtitleEN: holdsHistory ? "Contains IDE indexes and Local History" : "Additional cache detected under ~/Library/Caches",
                     path: full,
                     category: .appsAndLogs,
-                    safety: .safeCache,
-                    guardProcess: nil,
+                    safety: holdsHistory ? .userData : .safeCache,
+                    guardProcess: name,
                     contentsOnly: false
                 ))
             }
@@ -361,7 +292,8 @@ enum CacheCatalogEngine {
                         fileCount: m.fileCount,
                         guardProcessName: rule.guardProcess,
                         isAppRunning: running,
-                        cleanDirectoryContentsOnly: rule.contentsOnly
+                        cleanDirectoryContentsOnly: rule.contentsOnly,
+                        isPartial: m.isPartial
                     )
                 }
             }
@@ -422,6 +354,80 @@ enum CacheCatalogEngine {
         }
 
         return items.sorted { $0.physicalBytes > $1.physicalBytes }
+    }
+
+    // MARK: - Rule Families
+
+    private static func editorRules(home h: String) -> [CacheRule] {
+        let editors = [("Antigravity IDE", "Antigravity IDE", "Antigravity IDE"), ("VS Code", "Code", "com.microsoft.VSCode"), ("Cursor", "Cursor", "Cursor")]
+        let folders = ["CachedData", "Cache", "Code Cache", "CachedExtensionVSIXs", "GPUCache", "DawnGraphiteCache", "DawnWebGPUCache", "logs"]
+        return editors.flatMap { title, dir, process in
+            folders.map { folder in
+                CacheRule(
+                    id: "ide.\(dir).\(folder)", title: "\(title) · \(folder)",
+                    subtitleTR: "Ayarlar, eklentiler ve oturumlar korunur",
+                    subtitleEN: "Settings, extensions and sessions are preserved",
+                    path: "\(h)/Library/Application Support/\(dir)/\(folder)",
+                    category: .ide, safety: .safeCache, guardProcess: process, contentsOnly: false
+                )
+            }
+        }
+    }
+
+    /// Cookies, bookmarks, passwords, history and extensions are never listed.
+    private static func browserRules(home h: String) -> [CacheRule] {
+        let support = "\(h)/Library/Application Support"
+        let caches = "\(h)/Library/Caches"
+        let browsers: [(title: String, data: String, cache: String, process: String)] = [
+            ("Brave", "\(support)/BraveSoftware/Brave-Browser", "\(caches)/BraveSoftware", "com.brave.Browser"),
+            ("Chrome", "\(support)/Google/Chrome", "\(caches)/Google/Chrome", "com.google.Chrome"),
+            ("Edge", "\(support)/Microsoft Edge", "\(caches)/Microsoft Edge", "com.microsoft.edgemac"),
+            ("Arc", "\(support)/Arc/User Data", "\(caches)/Arc", "company.thebrowser.Browser"),
+            ("Vivaldi", "\(support)/Vivaldi", "\(caches)/Vivaldi", "com.vivaldi.Vivaldi")
+        ]
+        var rules: [CacheRule] = []
+        for browser in browsers {
+            func add(_ key: String, _ title: String, _ path: String) {
+                rules.append(CacheRule(
+                    id: "browser.\(browser.title).\(key)", title: "\(browser.title) · \(title)",
+                    subtitleTR: "Çerez, şifre, yer imi ve geçmiş korunur",
+                    subtitleEN: "Cookies, passwords, bookmarks and history are preserved",
+                    path: path, category: .browser, safety: .safeCache, guardProcess: browser.process, contentsOnly: false
+                ))
+            }
+            add("caches", "Cache", browser.cache)
+            for folder in ["component_crx_cache", "GraphiteDawnCache", "ShaderCache", "GrShaderCache"] {
+                add(folder, folder, "\(browser.data)/\(folder)")
+            }
+            let entries = (try? FileManager.default.contentsOfDirectory(atPath: browser.data)) ?? []
+            for profile in entries.sorted() where profile == "Default" || profile.hasPrefix("Profile ") {
+                for folder in ["Service Worker/CacheStorage", "Code Cache", "GPUCache"] {
+                    add("\(profile)/\(folder)", "\(profile) · \(folder)", "\(browser.data)/\(profile)/\(folder)")
+                }
+            }
+        }
+        return rules
+    }
+
+    private static func packageManagerRules(home h: String) -> [CacheRule] {
+        let caches = "\(h)/Library/Caches"
+        let specs: [(id: String, title: String, path: String, safety: SafetyTier)] = [
+            ("pnpm.store", "pnpm · Store", "\(h)/Library/pnpm/store", .rebuildable),
+            ("pnpm.cache", "pnpm · Cache", "\(caches)/pnpm", .safeCache),
+            ("yarn", "Yarn · Cache", "\(caches)/Yarn", .safeCache),
+            ("yarn.berry", "Yarn Berry · Cache", "\(h)/.yarn/berry/cache", .rebuildable),
+            ("cargo.cache", "Cargo · Registry Cache", "\(h)/.cargo/registry/cache", .rebuildable),
+            ("cargo.src", "Cargo · Registry Src", "\(h)/.cargo/registry/src", .rebuildable),
+            ("cocoapods", "CocoaPods · Cache", "\(caches)/CocoaPods", .safeCache),
+            ("playwright", "Playwright · Browsers", "\(caches)/ms-playwright", .rebuildable)
+        ]
+        return specs.map { spec in
+            CacheRule(
+                id: "dev.\(spec.id)", title: spec.title,
+                subtitleTR: "Gerektiğinde yeniden indirilir", subtitleEN: "Downloaded again when needed",
+                path: spec.path, category: .devTools, safety: spec.safety, guardProcess: nil, contentsOnly: false
+            )
+        }
     }
 
     static func parseHumanDockerBytes(_ text: String) -> Int64 {

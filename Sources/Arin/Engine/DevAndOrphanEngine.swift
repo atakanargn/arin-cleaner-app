@@ -84,7 +84,8 @@ enum DevAndOrphanEngine {
                         safety: s.safety,
                         icon: s.icon,
                         accentHex: s.accentHex,
-                        cliHint: s.cliHint
+                        cliHint: s.cliHint,
+                        isPartial: m.isPartial
                     )
                 }
             }
@@ -118,7 +119,8 @@ enum DevAndOrphanEngine {
 
     // MARK: - Project Build Artifacts
 
-    static func scanProjectArtifacts(roots: [String], hasFDA: Bool) async -> [ProjectArtifactItem] {
+    /// `userRoots` were picked in the open panel, so reading them is expected even without Full Disk Access.
+    static func scanProjectArtifacts(roots: [String], userRoots: Set<String>, hasFDA: Bool) async -> [ProjectArtifactItem] {
         let targetDirNames: Set<String> = [
             "node_modules", ".build", "build", ".dart_tool", "target", "Pods",
             ".next", ".nuxt", ".svelte-kit", ".turbo", ".vite", ".venv", "venv",
@@ -129,31 +131,24 @@ enum DevAndOrphanEngine {
         var foundPaths: [(path: String, artifact: String, project: String)] = []
 
         for root in roots {
-            guard FileManager.default.fileExists(atPath: root) else { continue }
+            if !hasFDA && !userRoots.contains(root) && DiskScanner.isTCCBlockedPath(root) { continue }
             var rootSt = stat()
             guard lstat(root, &rootSt) == 0 else { continue }
             let rootDev = rootSt.st_dev
 
             // BFS up to depth 6
             var queue: [(dir: String, depth: Int)] = [(root, 0)]
-            while !queue.isEmpty {
-                let (current, depth) = queue.removeFirst()
+            var head = 0
+            while head < queue.count {
+                let (current, depth) = queue[head]
+                head += 1
                 if depth >= 6 { continue }
-                guard let d = opendir(current) else { continue }
-                defer { closedir(d) }
-
-                while let ptr = readdir(d) {
-                    let entry = ptr.pointee
-                    let name = withUnsafePointer(to: entry.d_name) { p in
-                        p.withMemoryRebound(to: CChar.self, capacity: Int(MAXNAMLEN)) { String(cString: $0) }
-                    }
-                    if name == "." || name == ".." || skipNames.contains(name) { continue }
+                var names: [String] = []
+                _ = DirectoryReader.forEach(in: current, device: rootDev) { entry in
+                    if entry.isDirectory { names.append(String(cString: entry.name)) }
+                }
+                for name in names where !skipNames.contains(name) {
                     let childPath = "\(current)/\(name)"
-                    var st = stat()
-                    guard lstat(childPath, &st) == 0, st.st_dev == rootDev else { continue }
-                    let mode = st.st_mode & S_IFMT
-                    guard mode == S_IFDIR else { continue }
-
                     if targetDirNames.contains(name) {
                         // Validate Rust/Java `target` or generic `build` has project manifest sibling
                         if name == "target" {
@@ -199,7 +194,8 @@ enum DevAndOrphanEngine {
                         path: item.path,
                         physicalBytes: m.physicalBytes,
                         lastModified: m.latestModDate,
-                        isGitTracked: tracked
+                        isGitTracked: tracked,
+                        isPartial: m.isPartial
                     )
                 }
             }
@@ -217,13 +213,20 @@ enum DevAndOrphanEngine {
         let h = NSHomeDirectory()
         let fm = FileManager.default
 
-        let installedNames = Set(installedApps.map { $0.name.lowercased() })
+        // Display name and bundle file name can differ, and apps may live outside /Applications.
+        var installedNames = Set(installedApps.map { $0.name.lowercased() })
+        let elsewhere = AppInventoryEngine.bundlePaths(in: "/System/Applications", depth: 1)
+            + SafetyGuard.runQuickProcess("/usr/bin/mdfind", ["kMDItemContentType == 'com.apple.application-bundle'"], timeout: 6)
+                .stdout.split(separator: "\n").map(String.init).filter { !$0.contains("/.Trash/") }
+        for path in installedApps.map(\.bundlePath) + elsewhere {
+            installedNames.insert(((path as NSString).lastPathComponent as NSString).deletingPathExtension.lowercased())
+        }
         let installedBundleIDs = Set(installedApps.map { $0.bundleID.lowercased() })
 
         func isInstalled(_ keywords: [String]) -> Bool {
             for kw in keywords {
                 let low = kw.lowercased()
-                if installedNames.contains(where: { $0.contains(low) || low.contains($0) }) { return true }
+                if installedNames.contains(where: { $0.contains(low) || ($0.count >= 4 && low.contains($0)) }) { return true }
                 if installedBundleIDs.contains(where: { $0.contains(low) }) { return true }
             }
             return false
@@ -237,10 +240,9 @@ enum DevAndOrphanEngine {
             let reasonTR: String
             let reasonEN: String
             let requiresAdmin: Bool
-            let bypassTCC: Bool
         }
 
-        // High-value deterministic checks (works even without FDA for directly stat-able paths like Docker.raw!)
+        // High-value deterministic checks 
         var checks: [KnownOrphanCheck] = [
             KnownOrphanCheck(
                 appName: "Docker Desktop (VM Disk · Docker.raw)",
@@ -249,7 +251,7 @@ enum DevAndOrphanEngine {
                 path: "\(h)/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
                 reasonTR: "Docker Desktop kurulu değil (OrbStack aktif); eski sanal disk imajı yer kaplıyor",
                 reasonEN: "Docker Desktop is uninstalled (OrbStack active); orphaned VM disk image remains",
-                requiresAdmin: false, bypassTCC: true
+                requiresAdmin: false
             ),
             KnownOrphanCheck(
                 appName: "Docker Desktop (App Support)",
@@ -258,7 +260,7 @@ enum DevAndOrphanEngine {
                 path: "\(h)/Library/Application Support/Docker Desktop",
                 reasonTR: "Kaldırılmış Docker Desktop yapılandırma klasörü",
                 reasonEN: "Leftover Docker Desktop support directory",
-                requiresAdmin: false, bypassTCC: false
+                requiresAdmin: false
             ),
             KnownOrphanCheck(
                 appName: "Albion Online (Sandbox Interactive)",
@@ -267,7 +269,7 @@ enum DevAndOrphanEngine {
                 path: "\(h)/Library/Application Support/Sandbox Interactive GmbH",
                 reasonTR: "/Applications altında Albion Online uygulaması bulunamadı",
                 reasonEN: "No Albion Online app found in /Applications",
-                requiresAdmin: false, bypassTCC: false
+                requiresAdmin: false
             ),
             KnownOrphanCheck(
                 appName: "Sikarugir (Wine Wrapper)",
@@ -276,7 +278,7 @@ enum DevAndOrphanEngine {
                 path: "\(h)/Library/Application Support/Sikarugir",
                 reasonTR: "/Applications altında Sikarugir.app bulunamadı (eski Brew cask verisi)",
                 reasonEN: "Sikarugir.app not in /Applications (leftover Brew cask data)",
-                requiresAdmin: false, bypassTCC: false
+                requiresAdmin: false
             ),
             KnownOrphanCheck(
                 appName: "Epic Games Launcher",
@@ -285,7 +287,7 @@ enum DevAndOrphanEngine {
                 path: "\(h)/Library/Application Support/Epic",
                 reasonTR: "/Applications altında Epic Games Launcher bulunamadı",
                 reasonEN: "Epic Games Launcher not installed",
-                requiresAdmin: false, bypassTCC: false
+                requiresAdmin: false
             ),
             KnownOrphanCheck(
                 appName: "Parallels Desktop",
@@ -294,7 +296,7 @@ enum DevAndOrphanEngine {
                 path: "\(h)/Library/Parallels",
                 reasonTR: "/Applications altında Parallels Desktop bulunamadı",
                 reasonEN: "Parallels Desktop not installed",
-                requiresAdmin: false, bypassTCC: false
+                requiresAdmin: false
             ),
             KnownOrphanCheck(
                 appName: "Cursor IDE",
@@ -303,7 +305,7 @@ enum DevAndOrphanEngine {
                 path: "\(h)/Library/Application Support/Cursor",
                 reasonTR: "/Applications altında Cursor.app bulunamadı",
                 reasonEN: "Cursor.app not installed in /Applications",
-                requiresAdmin: false, bypassTCC: false
+                requiresAdmin: false
             ),
             KnownOrphanCheck(
                 appName: "Chromium",
@@ -312,7 +314,7 @@ enum DevAndOrphanEngine {
                 path: "\(h)/Library/Application Support/Chromium",
                 reasonTR: "/Applications altında Chromium.app bulunamadı (otomasyon/eski tarayıcı verisi)",
                 reasonEN: "Chromium.app not installed (automation/legacy browser data)",
-                requiresAdmin: false, bypassTCC: false
+                requiresAdmin: false
             ),
             KnownOrphanCheck(
                 appName: "Logi Options+",
@@ -321,7 +323,7 @@ enum DevAndOrphanEngine {
                 path: "\(h)/Library/Application Support/LogiOptionsPlus",
                 reasonTR: "/Applications altında Logi Options+ uygulaması bulunamadı",
                 reasonEN: "Logi Options+ app not installed",
-                requiresAdmin: false, bypassTCC: false
+                requiresAdmin: false
             ),
             KnownOrphanCheck(
                 appName: "GitKraken CLI",
@@ -330,7 +332,7 @@ enum DevAndOrphanEngine {
                 path: "\(h)/Library/Application Support/GitKrakenCLI",
                 reasonTR: "GitKraken uygulaması kurulu değil",
                 reasonEN: "GitKraken app not installed",
-                requiresAdmin: false, bypassTCC: false
+                requiresAdmin: false
             ),
             KnownOrphanCheck(
                 appName: "Reincubate Camo",
@@ -339,7 +341,7 @@ enum DevAndOrphanEngine {
                 path: "\(h)/Library/Application Support/Reincubate",
                 reasonTR: "Reincubate / Camo kurulu değil",
                 reasonEN: "Reincubate / Camo not installed",
-                requiresAdmin: false, bypassTCC: false
+                requiresAdmin: false
             ),
             KnownOrphanCheck(
                 appName: "Ollama",
@@ -348,7 +350,7 @@ enum DevAndOrphanEngine {
                 path: "\(h)/Library/Application Support/Ollama",
                 reasonTR: "Ollama.app kurulu değil",
                 reasonEN: "Ollama.app not installed",
-                requiresAdmin: false, bypassTCC: false
+                requiresAdmin: false
             ),
             KnownOrphanCheck(
                 appName: "PyInstaller Cache",
@@ -357,7 +359,7 @@ enum DevAndOrphanEngine {
                 path: "\(h)/Library/Application Support/pyinstaller",
                 reasonTR: "Eski PyInstaller paketleme önbelleği",
                 reasonEN: "Old PyInstaller packaging cache",
-                requiresAdmin: false, bypassTCC: false
+                requiresAdmin: false
             ),
             KnownOrphanCheck(
                 appName: "Docker Daemon Plists",
@@ -366,7 +368,7 @@ enum DevAndOrphanEngine {
                 path: "/Library/LaunchDaemons/com.docker.vmnetd.plist",
                 reasonTR: "Kaldırılmış Docker Desktop arka plan servisi (sudo ile silinir)",
                 reasonEN: "Orphaned Docker Desktop LaunchDaemon (requires admin)",
-                requiresAdmin: true, bypassTCC: false
+                requiresAdmin: true
             ),
             KnownOrphanCheck(
                 appName: "NoMachine Uninstaller Daemon",
@@ -375,7 +377,7 @@ enum DevAndOrphanEngine {
                 path: "/Library/LaunchDaemons/com.nomachine.uninstall.plist",
                 reasonTR: "Kaldırılmış NoMachine servis kalıntısı (sudo ile silinir)",
                 reasonEN: "Orphaned NoMachine daemon plist (requires admin)",
-                requiresAdmin: true, bypassTCC: false
+                requiresAdmin: true
             )
         ]
 
@@ -391,7 +393,7 @@ enum DevAndOrphanEngine {
                         path: "/opt/homebrew/Caskroom/\(cask)",
                         reasonTR: "Homebrew Cask kaydı duruyor ancak /Applications altında uygulama yok (`brew uninstall --cask \(cask)`)",
                         reasonEN: "Homebrew Cask record remains while app is missing (`brew uninstall --cask \(cask)`)",
-                        requiresAdmin: false, bypassTCC: false
+                        requiresAdmin: false
                     ))
                 }
             }
@@ -412,6 +414,8 @@ enum DevAndOrphanEngine {
                 let full = "\(h)/Library/Application Support/\(dir)"
                 if knownCheckPaths.contains(full) || systemOrSafeSupportNames.contains(dir) { continue }
                 if isInstalled([dir]) { continue }
+                // Data of an installed command-line tool is not a leftover.
+                if SafetyGuard.which(dir.lowercased()) != nil { continue }
                 checks.append(KnownOrphanCheck(
                     appName: dir,
                     keywords: [dir],
@@ -419,7 +423,7 @@ enum DevAndOrphanEngine {
                     path: full,
                     reasonTR: "/Applications altında eşleşen kurulu uygulama tespit edilmedi",
                     reasonEN: "No matching installed app found in /Applications",
-                    requiresAdmin: false, bypassTCC: false
+                    requiresAdmin: false
                 ))
             }
         }
@@ -428,11 +432,11 @@ enum DevAndOrphanEngine {
             for c in checks {
                 group.addTask {
                     guard !isInstalled(c.keywords) else { return nil }
+                    guard hasFDA || !DiskScanner.isTCCBlockedPath(c.path) else { return nil }
                     guard FileManager.default.fileExists(atPath: c.path) else { return nil }
                     let m = DiskScanner.measurePath(
                         c.path,
-                        hasFDA: hasFDA || c.bypassTCC,
-                        respectTCCGuard: !c.bypassTCC,
+                        hasFDA: hasFDA,
                         maxSeconds: 5.0
                     )
                     let minThreshold: Int64 = c.requiresAdmin || c.locationTag == "Brew Cask" ? 0 : 2_000_000
@@ -447,7 +451,8 @@ enum DevAndOrphanEngine {
                         lastModified: m.latestModDate,
                         reasonTR: c.reasonTR,
                         reasonEN: c.reasonEN,
-                        requiresAdmin: c.requiresAdmin
+                        requiresAdmin: c.requiresAdmin,
+                        isPartial: m.isPartial
                     )
                 }
             }
@@ -488,8 +493,8 @@ enum DevAndOrphanEngine {
             ))
         }
 
-        // Explicitly check known sparse VM / container files
-        inspectFile("\(h)/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw", category: "Orphan VM")
+        // Known sparse VM image; reading another app's container needs Full Disk Access.
+        if hasFDA { inspectFile("\(h)/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw", category: "Orphan VM") }
 
         let scanRoots: [(String, String)] = [
             ("\(h)/Documents", "Belgeler"),
@@ -529,7 +534,8 @@ enum DevAndOrphanEngine {
         var rootSt = stat()
         guard lstat(root, &rootSt) == 0, (rootSt.st_mode & S_IFMT) == S_IFDIR else { return [] }
         let rootDev = rootSt.st_dev
-        let deadline = Date().addingTimeInterval(4.0)
+        if !hasFDA && DiskScanner.isTCCBlockedPath(root) { return [] }
+        let deadline = Date().addingTimeInterval(8.0)
 
         var out: [LargeFileItem] = []
         var stack: [String] = [root]
@@ -538,38 +544,23 @@ enum DevAndOrphanEngine {
         while let dirPath = stack.popLast() {
             ticks += 1
             if ticks & 0x7F == 0, Date() > deadline { break }
-            guard let dir = opendir(dirPath) else { continue }
-            defer { closedir(dir) }
-
-            while let ptr = readdir(dir) {
-                let entry = ptr.pointee
-                let name = withUnsafePointer(to: entry.d_name) { p in
-                    p.withMemoryRebound(to: CChar.self, capacity: Int(MAXNAMLEN)) { String(cString: $0) }
-                }
-                if name == "." || name == ".." || name == ".git" { continue }
-                let child = "\(dirPath)/\(name)"
-                var st = stat()
-                guard lstat(child, &st) == 0, st.st_dev == rootDev else { continue }
-                let mode = st.st_mode & S_IFMT
-                if mode == S_IFLNK { continue }
-                if mode == S_IFDIR {
-                    if !hasFDA && DiskScanner.isTCCBlockedPath(child) { continue }
-                    stack.append(child)
-                } else if mode == S_IFREG {
-                    let phys = Int64(st.st_blocks) * 512
-                    if phys >= minBytes {
-                        let log = Int64(st.st_size)
-                        let mod = Date(timeIntervalSince1970: TimeInterval(st.st_mtimespec.tv_sec))
-                        out.append(LargeFileItem(
-                            id: child,
-                            name: name,
-                            path: child,
-                            physicalBytes: phys,
-                            logicalBytes: log,
-                            lastModified: mod,
-                            category: category
-                        ))
-                    }
+            let guarded = !hasFDA && DiskScanner.hasTCCBlockedChildren(dirPath)
+            _ = DirectoryReader.forEach(in: dirPath, device: rootDev) { entry in
+                if entry.isDirectory {
+                    let name = String(cString: entry.name)
+                    if guarded && DiskScanner.isTCCBlockedPath("\(dirPath)/\(name)") { return }
+                    if name != ".git" { stack.append("\(dirPath)/\(name)") }
+                } else if entry.isRegular && entry.allocatedBytes >= minBytes {
+                    let name = String(cString: entry.name)
+                    out.append(LargeFileItem(
+                        id: "\(dirPath)/\(name)",
+                        name: name,
+                        path: "\(dirPath)/\(name)",
+                        physicalBytes: entry.allocatedBytes,
+                        logicalBytes: entry.logicalBytes,
+                        lastModified: Date(timeIntervalSince1970: TimeInterval(entry.modifiedSeconds)),
+                        category: category
+                    ))
                 }
             }
         }

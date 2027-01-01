@@ -17,6 +17,15 @@ struct StagingBasketSheet: View {
         coordinator.basket.filter(\.requiresAdmin).count
     }
 
+    /// Items handled by system tools, which delete at once even in Trash mode.
+    private var irreversibleCount: Int {
+        coordinator.basket.filter(\.bypassesTrash).count
+    }
+
+    private var needsConfirmation: Bool {
+        deletionMode == .permanentDelete || irreversibleCount > 0
+    }
+
     private var actionButtonTitle: String {
         let size = ByteFormat.string(coordinator.basketTotalBytes)
         if deletionMode == .permanentDelete {
@@ -24,11 +33,11 @@ struct StagingBasketSheet: View {
                 ? L("Yönetici İzniyle Kalıcı Sil (\(size))", "Admin Permanent Delete (\(size))")
                 : L("Kalıcı Sil (\(size))", "Delete Permanently (\(size))")
         }
-        if adminItemCount > 0 && adminItemCount == coordinator.basket.count {
-            return L("Yönetici İzniyle Temizle (\(size))", "Clean with Admin Auth (\(size))")
+        if irreversibleCount == coordinator.basket.count {
+            return L("Temizle (\(size))", "Clean (\(size))")
         }
-        if adminItemCount > 0 {
-            return L("Çöpe Taşı + Yönetici Temizliği (\(size))", "Trash + Admin Clean (\(size))")
+        if irreversibleCount > 0 {
+            return L("Çöpe Taşı + Temizle (\(size))", "Trash + Clean (\(size))")
         }
         return L("Çöp Kutusuna Taşı (\(size))", "Move to Trash (\(size))")
     }
@@ -44,7 +53,7 @@ struct StagingBasketSheet: View {
                             .foregroundStyle(ArinTheme.emerald)
                         Text(L("Temizlik Sepeti · Ön Onay", "Clean Basket · Pre-Flight Review"))
                             .font(.system(size: 16, weight: .bold, design: .rounded))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(ArinTheme.ink)
                     }
                     Text("\(coordinator.basket.count) \(L("öğe", "items")) · \(L("Tahmini kazanç", "Estimated reclaim")): \(ByteFormat.string(coordinator.basketTotalBytes))")
                         .font(.system(size: 11.5, design: .monospaced))
@@ -65,14 +74,14 @@ struct StagingBasketSheet: View {
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 18))
-                        .foregroundStyle(.white.opacity(0.45))
+                        .foregroundStyle(ArinTheme.ink.opacity(0.45))
                 }
                 .buttonStyle(.plain)
                 .disabled(coordinator.isExecutingCleanup)
             }
             .padding(18)
 
-            Divider().overlay(Color.white.opacity(0.08))
+            Divider().overlay(ArinTheme.ink.opacity(0.08))
 
             // Staged items list
             if coordinator.basket.isEmpty {
@@ -82,15 +91,19 @@ struct StagingBasketSheet: View {
                         .foregroundStyle(ArinTheme.emerald)
                     Text(L("Sepet şu anda boş.", "The Clean Basket is empty."))
                         .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(ArinTheme.ink)
                     if let summary = coordinator.lastCleanupSummary {
                         Text(summary)
                             .font(.system(size: 12, design: .monospaced))
                             .foregroundStyle(ArinTheme.emerald)
+                        if coordinator.trashBytes ?? 1 > 0 {
+                            Button(L("Çöpü Boşalt", "Empty Trash")) { coordinator.emptyTrash() }
+                                .disabled(coordinator.isEmptyingTrash)
+                        }
                     } else {
                         Text(L("Sekmelerden incelediğiniz önbellekleri, artıkları veya proje build'lerini sepete ekleyip buradan tek seferde güvenle temizleyebilirsiniz.", "Stage caches, orphans, or project builds from any tab to review and clean them safely here."))
                             .font(.system(size: 11.5))
-                            .foregroundStyle(.white.opacity(0.55))
+                            .foregroundStyle(ArinTheme.ink.opacity(0.55))
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, 40)
                     }
@@ -98,26 +111,29 @@ struct StagingBasketSheet: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
-                    VStack(spacing: 7) {
+                    LazyVStack(spacing: 7) {
                         ForEach(coordinator.basket) { item in
                             HStack(spacing: 10) {
                                 VStack(alignment: .leading, spacing: 2) {
                                     HStack(spacing: 6) {
                                         Text(item.title)
                                             .font(.system(size: 12, weight: .bold))
-                                            .foregroundStyle(.white)
+                                            .foregroundStyle(ArinTheme.ink)
                                         SafetyBadge(tier: item.safety, compact: true)
+                                        if item.bypassesTrash {
+                                            Tag(text: L("Geri alınamaz", "Irreversible"), color: ArinTheme.coral)
+                                        }
                                         if item.requiresAdmin {
                                             AdminAuthBadge()
                                         }
                                         Text(item.sourceLabel)
                                             .font(.system(size: 9.5))
-                                            .foregroundStyle(.white.opacity(0.48))
+                                            .foregroundStyle(ArinTheme.ink.opacity(0.48))
                                     }
                                     if let p = item.path {
                                         Text(ByteFormat.shortPath(p))
                                             .font(.system(size: 9.5, design: .monospaced))
-                                            .foregroundStyle(.white.opacity(0.42))
+                                            .foregroundStyle(ArinTheme.ink.opacity(0.42))
                                             .lineLimit(1)
                                             .truncationMode(.middle)
                                     } else if let cli = item.cliAction {
@@ -136,7 +152,7 @@ struct StagingBasketSheet: View {
                                 } label: {
                                     Image(systemName: "minus.circle.fill")
                                         .font(.system(size: 14))
-                                        .foregroundStyle(.white.opacity(0.42))
+                                        .foregroundStyle(ArinTheme.ink.opacity(0.42))
                                 }
                                 .buttonStyle(.plain)
                                 .disabled(coordinator.isExecutingCleanup)
@@ -145,8 +161,8 @@ struct StagingBasketSheet: View {
                             .padding(.vertical, 8)
                             .background(
                                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .fill(Color.white.opacity(0.045))
-                                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.white.opacity(0.07), lineWidth: 1))
+                                    .fill(ArinTheme.ink.opacity(0.045))
+                                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(ArinTheme.ink.opacity(0.07), lineWidth: 1))
                             )
                         }
                     }
@@ -154,7 +170,7 @@ struct StagingBasketSheet: View {
                 }
             }
 
-            Divider().overlay(Color.white.opacity(0.08))
+            Divider().overlay(ArinTheme.ink.opacity(0.08))
 
             // Execution Controls Footer
             VStack(alignment: .leading, spacing: 10) {
@@ -163,7 +179,7 @@ struct StagingBasketSheet: View {
                         ProgressView().controlSize(.small).tint(ArinTheme.emerald)
                         Text(coordinator.cleanupProgressText)
                             .font(.system(size: 12, design: .monospaced))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(ArinTheme.ink)
                         Spacer()
                     }
                     .padding(.vertical, 6)
@@ -190,8 +206,8 @@ struct StagingBasketSheet: View {
                             Image(systemName: "key.fill")
                                 .foregroundStyle(ArinTheme.gold)
                             Text(L(
-                                "Sepette yönetici izni gerektiren \(adminItemCount) öğe var. Başlatınca macOS Touch ID / yönetici şifresi penceresi tek seferlik açılır (sistem öğeleri resmi Apple aracıyla veya doğrudan temizlenir).",
-                                "Basket contains \(adminItemCount) item(s) requiring admin privileges. macOS Touch ID / password prompt will appear once (system items clean directly via official Apple tools)."
+                                "Sepette yönetici izni gerektiren \(adminItemCount) öğe var. macOS yönetici penceresi bir kez açılır.",
+                                "Basket contains \(adminItemCount) item(s) requiring admin privileges. The macOS administrator prompt appears once."
                             ))
                             .font(.system(size: 10.5))
                             .foregroundStyle(ArinTheme.gold)
@@ -201,11 +217,13 @@ struct StagingBasketSheet: View {
                         .background(RoundedRectangle(cornerRadius: 8).fill(ArinTheme.gold.opacity(0.11)))
                     }
 
-                    if deletionMode == .permanentDelete {
+                    if needsConfirmation {
                         HStack(spacing: 8) {
                             Image(systemName: "exclamationmark.triangle.fill")
                                 .foregroundStyle(.red)
-                            Toggle(L("Kalıcı silmenin geri alınamayacağını onaylıyorum (Çöp Kutusu kullanılmaz).", "I confirm permanent deletion cannot be undone (bypasses Trash)."), isOn: $confirmPermanentChecked)
+                            Toggle(deletionMode == .permanentDelete
+                                ? L("Kalıcı silmenin geri alınamayacağını onaylıyorum (Çöp Kutusu kullanılmaz).", "I confirm permanent deletion cannot be undone (bypasses Trash).")
+                                : L("\(irreversibleCount) öğe sistem aracıyla doğrudan silinir, Çöp Kutusu'na gitmez. Onaylıyorum.", "\(irreversibleCount) item(s) are deleted directly by system tools, not moved to the Trash. I confirm."), isOn: $confirmPermanentChecked)
                                 .toggleStyle(.checkbox)
                                 .font(.system(size: 11.5, weight: .semibold))
                                 .foregroundStyle(.red.opacity(0.95))
@@ -213,8 +231,9 @@ struct StagingBasketSheet: View {
                         .padding(9)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(RoundedRectangle(cornerRadius: 8).fill(Color.red.opacity(0.12)))
-                    } else if hasNonCacheItems {
-                        Text(L("Not: Sepette saf cache dışında öğeler (artık/veri) var. Çöp Kutusuna Taşı seçili olduğu için gerekirse geri yükleyebilirsiniz.", "Note: Basket includes non-cache items (orphans/data). Move to Trash is active so you can restore if needed."))
+                    }
+                    if deletionMode == .moveToTrash && hasNonCacheItems {
+                        Text(L("Not: Sepette saf cache dışında öğeler (artık/veri) var. Bunlar Çöp Kutusu'na taşınır, oradan geri alabilirsiniz.", "Note: Basket includes non-cache items (orphans/data). They go to the Trash, where you can restore them."))
                             .font(.system(size: 10.5))
                             .foregroundStyle(ArinTheme.gold)
                     }
@@ -227,7 +246,7 @@ struct StagingBasketSheet: View {
 
                         Spacer()
 
-                        let canRun = (deletionMode == .moveToTrash) || confirmPermanentChecked
+                        let canRun = !needsConfirmation || confirmPermanentChecked
                         Button {
                             Task {
                                 await coordinator.executeBasket(mode: deletionMode, skipRunningApps: skipRunningApps)
@@ -238,7 +257,7 @@ struct StagingBasketSheet: View {
                                 Text(actionButtonTitle)
                                     .font(.system(size: 12.5, weight: .bold))
                             }
-                            .foregroundStyle(deletionMode == .moveToTrash ? .black : .white)
+                            .foregroundStyle(deletionMode == .moveToTrash ? ArinTheme.onAccent : Color(white: 1))
                             .padding(.horizontal, 16)
                             .padding(.vertical, 9)
                             .background(Capsule().fill(deletionMode == .moveToTrash ? ArinTheme.emerald : Color.red))
@@ -250,7 +269,7 @@ struct StagingBasketSheet: View {
                 }
             }
             .padding(16)
-            .background(Color.black.opacity(0.24))
+            .background(ArinTheme.sunken)
         }
         .background(ArinTheme.canvas)
     }
