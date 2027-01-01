@@ -9,7 +9,6 @@ It shows what takes up space and cleans once you confirm.
 
 [![macOS 13+](https://img.shields.io/badge/macOS-13%2B-0c5f58?style=flat-square&logo=apple)](https://github.com/atakanargn/arin-cleaner-app/releases/latest)
 [![Release](https://img.shields.io/github/v/release/atakanargn/arin-cleaner-app?style=flat-square&color=2edb8f)](https://github.com/atakanargn/arin-cleaner-app/releases/latest)
-[![Build](https://img.shields.io/github/actions/workflow/status/atakanargn/arin-cleaner-app/build.yml?style=flat-square)](https://github.com/atakanargn/arin-cleaner-app/actions)
 [![MIT](https://img.shields.io/badge/license-MIT-fac757?style=flat-square)](LICENSE)
 
 [Türkçe](README.md) · **English**

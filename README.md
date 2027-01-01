@@ -9,7 +9,6 @@ Neyin yer kapladığını gösterir, siz onaylayınca temizler.
 
 [![macOS 13+](https://img.shields.io/badge/macOS-13%2B-0c5f58?style=flat-square&logo=apple)](https://github.com/atakanargn/arin-cleaner-app/releases/latest)
 [![Sürüm](https://img.shields.io/github/v/release/atakanargn/arin-cleaner-app?style=flat-square&label=s%C3%BCr%C3%BCm&color=2edb8f)](https://github.com/atakanargn/arin-cleaner-app/releases/latest)
-[![Derleme](https://img.shields.io/github/actions/workflow/status/atakanargn/arin-cleaner-app/build.yml?style=flat-square&label=derleme)](https://github.com/atakanargn/arin-cleaner-app/actions)
 [![MIT](https://img.shields.io/badge/lisans-MIT-fac757?style=flat-square)](LICENSE)
 
 **Türkçe** · [English](README.en.md)
