@@ -4,17 +4,30 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
 APP_NAME="Arin"
 DISPLAY_NAME="Arın"
-VERSION="${VERSION:-1.0.0}"
+VERSION="${VERSION:-1.1.0}"
 BUILD_NUMBER="${BUILD_NUMBER:-1}"
-CODESIGN_IDENTITY="${CODESIGN_IDENTITY:--}"
+CODESIGN_IDENTITY="${CODESIGN_IDENTITY:-}"
 UNIVERSAL=0
+ADHOC=0
+INSTALL=0
 
 for arg in "$@"; do
     case "$arg" in
         --universal) UNIVERSAL=1 ;;
+        --adhoc) ADHOC=1 ;;      # anonymous signature, used for public releases
+        --install) INSTALL=1 ;;  # copy the result to /Applications
         *) echo "Unknown option: $arg" >&2; exit 1 ;;
     esac
 done
+
+# macOS ties permissions such as Full Disk Access to the signature. An ad-hoc signature changes with
+# every build, so the permission is asked again; a certificate keeps it. Use one when available.
+if [[ "${ADHOC}" -eq 1 ]]; then
+    CODESIGN_IDENTITY="-"
+elif [[ -z "${CODESIGN_IDENTITY}" ]]; then
+    CODESIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | awk '/Developer ID Application|Apple Development/ {print $2; exit}')"
+    CODESIGN_IDENTITY="${CODESIGN_IDENTITY:--}"
+fi
 
 APP_BUNDLE="${ROOT_DIR}/${APP_NAME}.app"
 CONTENTS_DIR="${APP_BUNDLE}/Contents"
@@ -24,7 +37,7 @@ ICONSET_DIR="${ROOT_DIR}/.build/Arin.iconset"
 
 cd "${ROOT_DIR}"
 
-SWIFT_FLAGS=(-c release -Xswiftc -O -Xswiftc -whole-module-optimization)
+SWIFT_FLAGS=(-c release -Xswiftc -Osize -Xswiftc -whole-module-optimization -Xlinker -dead_strip)
 
 if [[ "${UNIVERSAL}" -eq 1 ]]; then
     echo "==> Building ${DISPLAY_NAME} v${VERSION} (Universal: arm64 + x86_64)..."
@@ -92,10 +105,20 @@ cat > "${CONTENTS_DIR}/Info.plist" << EOF
 </plist>
 EOF
 
-echo "==> Code signing ${APP_BUNDLE} (identity: ${CODESIGN_IDENTITY})..."
+if [[ "${CODESIGN_IDENTITY}" == "-" ]]; then
+    echo "==> Code signing ad hoc (macOS will ask for permissions again after each build)..."
+else
+    echo "==> Code signing with a certificate (permissions survive rebuilds)..."
+fi
 codesign --force --deep --sign "${CODESIGN_IDENTITY}" "${APP_BUNDLE}"
 codesign --verify --deep --strict "${APP_BUNDLE}"
 
 BIN_SIZE="$(du -h "${MACOS_DIR}/${APP_NAME}" | awk '{print $1}')"
 APP_SIZE="$(du -sh "${APP_BUNDLE}" | awk '{print $1}')"
 echo "==> Done: ${APP_BUNDLE} (binary: ${BIN_SIZE}, bundle: ${APP_SIZE})"
+
+if [[ "${INSTALL}" -eq 1 ]]; then
+    rm -rf "/Applications/${APP_NAME}.app"
+    ditto "${APP_BUNDLE}" "/Applications/${APP_NAME}.app"
+    echo "==> Installed: /Applications/${APP_NAME}.app"
+fi
