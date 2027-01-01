@@ -1,7 +1,55 @@
 # Değişiklik Geçmişi / Changelog
 
-**arin-disk-studio** projesinin tüm önemli sürümleri burada belgelenir.
-All notable changes to **arin-disk-studio** are documented here.
+**arin-cleaner-app** projesinin tüm önemli sürümleri burada belgelenir.
+All notable changes to **arin-cleaner-app** are documented here.
+
+---
+
+## [1.1.0] - 2027-01-01
+
+### Türkçe
+**İzinler**
+- Yerel derlemeler varsa Apple Development sertifikasıyla imzalanır; verilen izin yeni derlemelerde kaybolmaz.
+- Tam Disk Erişimi yokken korumalı klasörlere hiç dokunulmaz, açılışta izin penceresi çıkmaz.
+
+**Güvenlik**
+- Git'in takip ettiği çok büyük klasörler "takip edilmiyor" görünebiliyordu. Düzeltildi; Git yanıt vermezse klasör korunur.
+- "Çöp Kutusuna Taşı" modunda yönetici izni isteyen dosyalar kalıcı siliniyordu. Artık Çöp Kutusu'na taşınır.
+- Geri alınamayan sistem işlemleri işaretlenir ve ayrı onay ister.
+- `.git` içeriği, depo kökleri ve sembolik bağlantı arkasındaki korumalı yollar silinemez.
+- Alt klasörlerdeki uygulamalar ve komut satırı araçları artık "artık" sayılmaz.
+- JetBrains ve Android Studio'nun Yerel Geçmiş verisi artık saf önbellek sayılmaz.
+
+**Yeni**
+- Çöpü Boşalt düğmesi; "yer açıldı" ile "Çöp Kutusu'nda" ayrı gösterilir.
+- Tüm tarayıcı profilleri, Edge, Arc, Vivaldi, pnpm, Yarn, Cargo, CocoaPods ve Playwright.
+- Açık tema, dört sekmeli sade arayüz, kalıcı proje klasörleri.
+
+**Hız ve boyut**
+- `getattrlistbulk` tabanlı tarayıcı; aynı klasör bir taramada bir kez ölçülür, harita sekmesi açılınca taranır.
+- Universal uygulama 4,2 MB'tan yaklaşık 3 MB'a indi.
+
+### English
+**Permissions**
+- Local builds are signed with an Apple Development certificate when available, so granted permissions survive rebuilds.
+- Without Full Disk Access, protected folders are not touched and no permission dialog appears at launch.
+
+**Safety**
+- Very large folders tracked by Git could be reported as untracked. Fixed; if Git does not answer, the folder stays protected.
+- In "Move to Trash" mode, files needing administrator rights were deleted permanently. They now go to the Trash.
+- Irreversible system actions are marked and need a separate confirmation.
+- `.git` contents, repository roots and protected paths behind symbolic links cannot be deleted.
+- Apps in subfolders and command-line tools are no longer reported as leftovers.
+- Local History of JetBrains IDEs and Android Studio no longer counts as a safe cache.
+
+**New**
+- Empty Trash button; "freed" and "in the Trash" are reported separately.
+- All browser profiles, Edge, Arc, Vivaldi, pnpm, Yarn, Cargo, CocoaPods and Playwright.
+- Light theme, a simpler four-tab interface, remembered project folders.
+
+**Speed and size**
+- Scanner based on `getattrlistbulk`; a folder is measured once per scan, and the map is scanned when its tab opens.
+- The universal app went from 4.2 MB to about 3 MB.
 
 ---
 
