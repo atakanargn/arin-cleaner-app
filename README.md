@@ -51,6 +51,20 @@ Neyin yer kapladığını gösterir, siz onaylayınca temizler.
 
 ## Kurulum
 
+### Homebrew
+
+```bash
+brew install --cask atakanargn/tap/arin-cleaner && xattr -dr com.apple.quarantine /Applications/Arin.app
+```
+
+İlk bölüm Arın'ı kurar. İkincisi macOS'in ilk açılış engelini kaldırır; uygulama Apple tarafından onaylı (notarized) olmadığı için gerekir. Kendiniz karar vermek isterseniz yalnızca ilk bölümü çalıştırın.
+
+Sonra Arın'ı açın, **Tam Disk Erişimi** verin ve uygulamayı yeniden başlatın.
+
+Güncellerken `install` yerine `upgrade` yazın, kaldırmak için `brew uninstall --cask arin-cleaner` kullanın.
+
+### DMG
+
 1. [Son sürümden](https://github.com/atakanargn/arin-cleaner-app/releases/latest) `.dmg` dosyasını indirip **Arın**'ı Uygulamalar'a sürükleyin.
 2. Uygulama Apple tarafından onaylı (notarized) değil, macOS ilk açılışta engeller. Terminal'de bir kez çalıştırın:
    ```bash

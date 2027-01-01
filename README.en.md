@@ -51,6 +51,20 @@ Cookies, passwords, bookmarks, history, extensions and IDE settings never appear
 
 ## Install
 
+### Homebrew
+
+```bash
+brew install --cask atakanargn/tap/arin-cleaner && xattr -dr com.apple.quarantine /Applications/Arin.app
+```
+
+The first part installs Arın. The second lifts the macOS first-launch block, which applies because the app is not notarized by Apple. Run only the first part if you would rather decide for yourself.
+
+Then open Arın, grant **Full Disk Access**, and relaunch it.
+
+To update, use `upgrade` instead of `install`. To remove it, run `brew uninstall --cask arin-cleaner`.
+
+### DMG
+
 1. Download the `.dmg` from the [latest release](https://github.com/atakanargn/arin-cleaner-app/releases/latest) and drag **Arın** to Applications.
 2. The app is not notarized by Apple, so macOS blocks it on first launch. Run this once in Terminal:
    ```bash
